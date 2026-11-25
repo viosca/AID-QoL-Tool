@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         AID-QoL-Tool
-// @version      3.8.7
+// @version      3.8.8-schemanix.1
 // @description  Modular Quality-of-Life enhancements for AI Dungeon (Auto-quoting, Hotkeys, Action Toggle, Story Card, Context & Script Modals, Game Menu Resizing, Theme & Typography Manager, Credit Flame Indicator, Antigravity Dev Bridge).
 // @author       viosca
 // @match        https://aidungeon.com/*
@@ -6185,9 +6185,10 @@
     },
 
     hookFetch() {
-      const origFetch = window.fetch;
+      const targetWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
+      const origFetch = targetWin.fetch;
       const self = this;
-      window.fetch = async function (...args) {
+      targetWin.fetch = async function (...args) {
         try {
           const [res, init] = args;
           const url = typeof res === 'string' ? res : res?.url;
@@ -6225,7 +6226,7 @@
             }
           }
         } catch (_) {}
-        return origFetch.apply(this, args);
+        return origFetch.apply(targetWin, args);
       };
     },
 
