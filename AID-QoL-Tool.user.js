@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         AID-QoL-Tool
-// @version      3.8.8-schemanix.1
+// @version      3.8.8-schemanix.2
 // @description  Modular Quality-of-Life enhancements for AI Dungeon (Auto-quoting, Hotkeys, Action Toggle, Story Card, Context & Script Modals, Game Menu Resizing, Theme & Typography Manager, Credit Flame Indicator, Antigravity Dev Bridge).
 // @author       viosca
 // @match        https://aidungeon.com/*
@@ -25,6 +25,8 @@
 
 (function () {
   'use strict';
+
+  const SCRIPT_VERSION = '3.8.8-schemanix.2';
 
   // =========================================================================
   // Configuration & State
@@ -4941,7 +4943,7 @@
             <div class="aid-qol-config-title">
               <span>⚙️</span>
               <span>AID-QoL Configuration</span>
-              <span class="aid-qol-config-badge">v3.8.1</span>
+              <span class="aid-qol-config-badge">v${SCRIPT_VERSION}</span>
             </div>
             <button class="aid-qol-config-close-btn" id="cfg-btn-x" title="Close (Esc)">✕</button>
           </div>
@@ -5410,15 +5412,24 @@
                   <span style="font-size: 13px; color: #d4d4d8; font-weight: 500;">Auth Session Status:</span>
                   <span id="aid-bridge-token-badge" style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 6px; background: rgba(249, 115, 22, 0.15); color: #fb923c; border: 1px solid rgba(249, 115, 22, 0.3);">Checking...</span>
                 </div>
+                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+                  <span style="font-size: 13px; color: #d4d4d8; font-weight: 500;">Schemanix Companion:</span>
+                  <span id="aid-bridge-schemanix-badge" style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 6px; background: rgba(249, 115, 22, 0.15); color: #fb923c; border: 1px solid rgba(249, 115, 22, 0.3);">Checking...</span>
+                </div>
                 <div style="font-size: 12px; color: #71717a;" id="aid-bridge-context-info">Current context: Detecting...</div>
               </div>
 
-              <div style="display: flex; gap: 10px; margin-bottom: 14px;">
+              <div style="display: flex; gap: 10px; margin-bottom: 10px;">
                 <button type="button" class="aid-qol-btn aid-qol-btn-primary" id="aid-bridge-sync-btn" style="flex: 1;">
                   🔄 Sync to Antigravity (Port 8765)
                 </button>
                 <button type="button" class="aid-qol-btn aid-qol-btn-secondary" id="aid-bridge-copy-btn" style="flex: 1;">
                   📋 Copy Token for .env
+                </button>
+              </div>
+              <div style="margin-bottom: 14px;">
+                <button type="button" class="aid-qol-btn aid-qol-btn-secondary" id="aid-bridge-open-schemanix-btn" style="width: 100%;">
+                  ⌨️ Toggle Schemanix Terminal (Alt+Ctrl+\`)
                 </button>
               </div>
 
@@ -5705,6 +5716,17 @@
       });
       document.getElementById('aid-bridge-copy-btn')?.addEventListener('click', () => {
         DevBridgeModule.copyToken();
+      });
+      document.getElementById('aid-bridge-open-schemanix-btn')?.addEventListener('click', () => {
+        const targetWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
+        if (targetWin.Schemanix && typeof targetWin.Schemanix.toggle === 'function') {
+          this.close();
+          targetWin.Schemanix.toggle().catch((err) => {
+            ConfigUIModule.showToast(`⚠️ Schemanix failed to open: ${err?.message || err}`);
+          });
+        } else {
+          ConfigUIModule.showToast('⚠️ Schemanix companion userscript not detected — install Schemanix Terminal in Tampermonkey.');
+        }
       });
     },
 
@@ -6327,8 +6349,24 @@
     async updateUI() {
       await this.retrieveToken();
       const badge = document.getElementById('aid-bridge-token-badge');
+      const schemanixBadge = document.getElementById('aid-bridge-schemanix-badge');
       const ctxInfo = document.getElementById('aid-bridge-context-info');
       const ctx = this.getContextInfo();
+
+      if (schemanixBadge) {
+        const targetWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
+        if (targetWin.Schemanix && typeof targetWin.Schemanix.toggle === 'function') {
+          schemanixBadge.textContent = '✓ Connected';
+          schemanixBadge.style.background = 'rgba(34, 197, 94, 0.15)';
+          schemanixBadge.style.color = '#4ade80';
+          schemanixBadge.style.borderColor = 'rgba(34, 197, 94, 0.3)';
+        } else {
+          schemanixBadge.textContent = '⚠️ Not Installed';
+          schemanixBadge.style.background = 'rgba(249, 115, 22, 0.15)';
+          schemanixBadge.style.color = '#fb923c';
+          schemanixBadge.style.borderColor = 'rgba(249, 115, 22, 0.3)';
+        }
+      }
 
       if (badge) {
         if (this.activeToken) {
@@ -6865,7 +6903,7 @@
   ];
 
   function bootstrap() {
-    Logger.info(`Bootstrapping AID-QoL-Tool v3.8.1 (${modules.length} active modules)...`);
+    Logger.info(`Bootstrapping AID-QoL-Tool v${SCRIPT_VERSION} (${modules.length} active modules)...`);
 
     for (const mod of modules) {
       try {
