@@ -12,6 +12,7 @@
 // @grant        GM_addStyle
 // @grant        GM_setClipboard
 // @grant        GM_xmlhttpRequest
+// @grant        unsafeWindow
 // @connect      127.0.0.1
 // @connect      localhost
 // @connect      api.aidungeon.com
@@ -705,6 +706,7 @@
 
     handleKeyDown(e) {
       if (!CONFIG.get('hotkeysEnabled') || e.repeat) return;
+      if (e.target && typeof e.target.closest === 'function' && e.target.closest('[data-schemanix-modal="true"]')) return;
 
       const key = e.key.toUpperCase();
 
@@ -6129,6 +6131,57 @@
         '📋 Copy Auth Token for .env',
         () => this.copyToken()
       );
+      this.exposeCompanionBridge();
+    },
+
+    getOpenEditorState() {
+      const surfaces = [];
+      try {
+        const dialogs = document.querySelectorAll('[role="dialog"], [data-block-gameplay-undo-redo="story-card"]');
+        for (const el of dialogs) {
+          if (el.id && el.id.startsWith('aid-qol-')) continue;
+          if (el.getAttribute('data-schemanix-modal') === 'true') continue;
+          if (typeof StoryCardModalModule !== 'undefined') {
+            if (StoryCardModalModule.isStoryCardModal(el)) {
+              surfaces.push('Story Card Editor');
+            } else if (StoryCardModalModule.isContextViewerModal(el)) {
+              surfaces.push('Context Viewer');
+            } else if (StoryCardModalModule.isScriptModal(el)) {
+              surfaces.push('Script Editor');
+            }
+          }
+        }
+        const gameSettings = document.querySelector('[aria-label="Game settings" i]');
+        if (gameSettings) {
+          surfaces.push('Game Settings');
+        }
+      } catch (_) {}
+      const unique = Array.from(new Set(surfaces));
+      return { open: unique.length > 0, surfaces: unique };
+    },
+
+    exposeCompanionBridge() {
+      const targetWindow = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
+      const self = this;
+      try {
+        targetWindow.__AID_QOL_BRIDGE__ = {
+          version: '1.0.0',
+          getToken: () => self.retrieveToken(),
+          getActiveTokenSync: () => self.activeToken,
+          getEndpoint: () => self.apiEndpoint || 'https://api.aidungeon.com/graphql',
+          getContextInfo: () => self.getContextInfo(),
+          getOpenEditorState: () => self.getOpenEditorState(),
+          notifyMutation: (info = {}) => {
+            const state = self.getOpenEditorState();
+            if (state.open && typeof ConfigUIModule !== 'undefined' && typeof ConfigUIModule.showToast === 'function') {
+              ConfigUIModule.showToast(
+                `⚠️ Schemanix updated ${info.shortId || 'adventure'} while ${state.surfaces.join(', ')} is open — reopen or refresh before editing in UI.`
+              );
+            }
+            return state;
+          }
+        };
+      } catch (_) {}
     },
 
     hookFetch() {
