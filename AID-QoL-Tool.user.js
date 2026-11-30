@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         AID-QoL-Tool
-// @version      3.8.8-schemanix.2
+// @version      3.8.8
 // @description  Modular Quality-of-Life enhancements for AI Dungeon (Auto-quoting, Hotkeys, Action Toggle, Story Card, Context & Script Modals, Game Menu Resizing, Theme & Typography Manager, Credit Flame Indicator, Antigravity Dev Bridge).
 // @author       viosca
 // @match        https://aidungeon.com/*
@@ -26,7 +26,7 @@
 (function () {
   'use strict';
 
-  const SCRIPT_VERSION = '3.8.8-schemanix.2';
+  const SCRIPT_VERSION = '3.8.8';
 
   // =========================================================================
   // Configuration & State
@@ -5427,7 +5427,7 @@
                   📋 Copy Token for .env
                 </button>
               </div>
-              <div style="margin-bottom: 14px;">
+              <div id="aid-bridge-schemanix-row" style="margin-bottom: 14px; display: none;">
                 <button type="button" class="aid-qol-btn aid-qol-btn-secondary" id="aid-bridge-open-schemanix-btn" style="width: 100%;">
                   ⌨️ Toggle Schemanix Terminal (Alt+Ctrl+\`)
                 </button>
@@ -6350,21 +6350,26 @@
       await this.retrieveToken();
       const badge = document.getElementById('aid-bridge-token-badge');
       const schemanixBadge = document.getElementById('aid-bridge-schemanix-badge');
+      const schemanixRow = document.getElementById('aid-bridge-schemanix-row');
       const ctxInfo = document.getElementById('aid-bridge-context-info');
       const ctx = this.getContextInfo();
 
       if (schemanixBadge) {
         const targetWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
-        if (targetWin.Schemanix && typeof targetWin.Schemanix.toggle === 'function') {
+        const hasSchemanix = Boolean(targetWin.Schemanix && typeof targetWin.Schemanix.toggle === 'function');
+        if (hasSchemanix) {
           schemanixBadge.textContent = '✓ Connected';
           schemanixBadge.style.background = 'rgba(34, 197, 94, 0.15)';
           schemanixBadge.style.color = '#4ade80';
           schemanixBadge.style.borderColor = 'rgba(34, 197, 94, 0.3)';
         } else {
-          schemanixBadge.textContent = '⚠️ Not Installed';
-          schemanixBadge.style.background = 'rgba(249, 115, 22, 0.15)';
-          schemanixBadge.style.color = '#fb923c';
-          schemanixBadge.style.borderColor = 'rgba(249, 115, 22, 0.3)';
+          schemanixBadge.textContent = 'Optional (Not Installed)';
+          schemanixBadge.style.background = 'rgba(161, 161, 170, 0.12)';
+          schemanixBadge.style.color = '#a1a1aa';
+          schemanixBadge.style.borderColor = 'rgba(161, 161, 170, 0.25)';
+        }
+        if (schemanixRow) {
+          schemanixRow.style.display = hasSchemanix ? 'block' : 'none';
         }
       }
 
