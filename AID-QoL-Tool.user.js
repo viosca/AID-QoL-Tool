@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         AID-QoL-Tool
-// @version      3.8.8
+// @version      3.8.9
 // @description  Modular Quality-of-Life enhancements for AI Dungeon (Auto-quoting, Hotkeys, Action Toggle, Story Card, Context & Script Modals, Game Menu Resizing, Theme & Typography Manager, Credit Flame Indicator, Antigravity Dev Bridge).
 // @author       viosca
 // @match        https://aidungeon.com/*
@@ -26,7 +26,7 @@
 (function () {
   'use strict';
 
-  const SCRIPT_VERSION = '3.8.8';
+  const SCRIPT_VERSION = '3.8.9';
 
   // =========================================================================
   // Configuration & State
@@ -723,10 +723,14 @@
         (ctrlOrCmd === reqCtrl) &&
         (e.shiftKey === reqShift);
 
-      // Dialog navigation (ArrowLeft / Enter / ArrowRight when modal dialog is active)
+      // Dialog navigation (ArrowLeft / Enter / ArrowRight when alertdialog confirmation is active)
       const selectKeys = ['ARROWLEFT', 'ENTER', 'ARROWRIGHT'];
-      if (selectKeys.includes(key)) {
-        const dialog = document.querySelector('[role="dialog"], [role="alertdialog"]');
+      if (
+        selectKeys.includes(key) &&
+        !this.isTypingContext(e.target) &&
+        !(e.target && typeof e.target.closest === 'function' && e.target.closest('.monaco-editor'))
+      ) {
+        const dialog = document.querySelector('[role="alertdialog"]');
         if (dialog) {
           const buttons = dialog.querySelectorAll('[role="button"], button');
           const btnIndex = selectKeys.indexOf(key);
@@ -1305,6 +1309,10 @@
           if (!modalNode.isConnected) return true;
           if (modalNode.dataset.aidQolModal || modalNode.dataset.aidQolContextModal || modalNode.dataset.aidQolScriptModal) return true;
 
+          if (this.isMonacoScriptEditor(modalNode)) {
+            modalNode.classList.add('aid-qol-native-modal');
+            return true;
+          }
           if (CONFIG.get('storyCardModalsEnabled', true) && this.isStoryCardModal(modalNode)) {
             this.setupStoryCardModal(modalNode);
             return true;
@@ -1320,6 +1328,8 @@
 
           if (retries > 0) {
             requestAnimationFrame(() => checkModal(retries - 1));
+          } else {
+            modalNode.classList.add('aid-qol-native-modal');
           }
           return false;
         };
@@ -1404,11 +1414,11 @@
          * Outer modal uses overflow: hidden !important so the header is pinned and NEVER scrolls!
          * Resizing is handled smoothly by the dedicated .aid-qol-modal-corner-resizer handle.
          */
-        [role="dialog"][data-slot="aid-dialog-content"],
-        [role="dialog"]:has([data-slot="aid-dialog-title"]),
-        [role="dialog"]:has([data-memory-action-id]),
-        [role="dialog"]:has([aria-label*="close context" i]),
-        [role="dialog"]:has([aria-label*="close memories" i]),
+        [role="dialog"][data-slot="aid-dialog-content"]:not(.aid-qol-native-modal):not(:has(.monaco-editor)),
+        [role="dialog"]:has([data-slot="aid-dialog-title"]):not(.aid-qol-native-modal):not(:has(.monaco-editor)),
+        [role="dialog"]:has([data-memory-action-id]):not(.aid-qol-native-modal):not(:has(.monaco-editor)),
+        [role="dialog"]:has([aria-label*="close context" i]):not(.aid-qol-native-modal):not(:has(.monaco-editor)),
+        [role="dialog"]:has([aria-label*="close memories" i]):not(.aid-qol-native-modal):not(:has(.monaco-editor)),
         .aid-qol-context-modal,
         .aid-qol-script-modal {
           resize: none !important;
@@ -1435,8 +1445,8 @@
         }
 
         /* Pre-paint fallback centering for Context Overview dialog (max-w-[420px]) before inline styles execute */
-        [role="dialog"][data-slot="aid-dialog-content"].max-w-\[420px\]:not(.aid-qol-context-modal),
-        [role="dialog"].max-w-\[420px\]:has([data-slot="aid-dialog-title"]):not(.aid-qol-context-modal) {
+        [role="dialog"][data-slot="aid-dialog-content"].max-w-\[420px\]:not(.aid-qol-context-modal):not(.aid-qol-native-modal):not(:has(.monaco-editor)),
+        [role="dialog"].max-w-\[420px\]:has([data-slot="aid-dialog-title"]):not(.aid-qol-context-modal):not(.aid-qol-native-modal):not(:has(.monaco-editor)) {
           left: calc(50vw - 210px) !important;
           top: calc(50vh - 160px) !important;
           width: 420px !important;
@@ -1445,9 +1455,9 @@
         }
 
         /* Pre-paint fallback centering for Context Subdialogs (Adventure, Memories, AI Instructions, etc.) */
-        [role="dialog"][data-slot="aid-dialog-content"]:not(.max-w-\[420px\]):not(.aid-qol-context-modal):not(.aid-qol-script-modal),
-        [role="dialog"]:has([data-slot="aid-dialog-title"]):not(.max-w-\[420px\]):not(.aid-qol-context-modal):not(.aid-qol-script-modal),
-        [role="dialog"]:has([data-memory-action-id]):not(.max-w-\[420px\]):not(.aid-qol-context-modal):not(.aid-qol-script-modal) {
+        [role="dialog"][data-slot="aid-dialog-content"]:not(.max-w-\[420px\]):not(.aid-qol-context-modal):not(.aid-qol-script-modal):not(.aid-qol-native-modal):not(:has(.monaco-editor)),
+        [role="dialog"]:has([data-slot="aid-dialog-title"]):not(.max-w-\[420px\]):not(.aid-qol-context-modal):not(.aid-qol-script-modal):not(.aid-qol-native-modal):not(:has(.monaco-editor)),
+        [role="dialog"]:has([data-memory-action-id]):not(.max-w-\[420px\]):not(.aid-qol-context-modal):not(.aid-qol-script-modal):not(.aid-qol-native-modal):not(:has(.monaco-editor)) {
           left: calc(50vw - 240px) !important;
           top: calc(50vh - 256px) !important;
           width: 480px !important;
@@ -2029,12 +2039,40 @@
     },
 
     /**
+     * Determines whether a given modal element hosts the full Monaco Script Editor IDE
+     * (with Library, Input, Context, Output tabs).
+     * @param {HTMLElement} modal
+     * @returns {boolean}
+     */
+    isMonacoScriptEditor(modal) {
+      if (!modal || modal.nodeType !== Node.ELEMENT_NODE) return false;
+      if (modal.querySelector('.monaco-editor, .monaco-scrollable-element, [class*="monaco-editor"]')) {
+        return true;
+      }
+
+      const matchedTabs = new Set();
+      const tabEls = modal.querySelectorAll('[role="tab"], button');
+      for (const el of tabEls) {
+        const txt = (el.textContent || '').trim().toLowerCase();
+        if (/^(shared\s+)?library$/.test(txt)) matchedTabs.add('library');
+        else if (/^(on\s+)?input$/.test(txt)) matchedTabs.add('input');
+        else if (/^(on\s+)?(model\s+)?context$/.test(txt)) matchedTabs.add('context');
+        else if (/^(on\s+)?output$/.test(txt)) matchedTabs.add('output');
+        if (matchedTabs.size >= 3) return true;
+      }
+      return false;
+    },
+
+    /**
      * Determines whether a given modal element represents a Script modal (e.g. Add Scripts, Manage Scripts, Script Editor).
      * @param {HTMLElement} modal
      * @returns {boolean}
      */
     isScriptModal(modal) {
       if (!modal || modal.nodeType !== Node.ELEMENT_NODE) return false;
+
+      // 0. Never hijack the full-window Monaco Script Editor IDE
+      if (this.isMonacoScriptEditor(modal)) return false;
 
       // 1. Ignore alert / confirm dialogs
       if (modal.getAttribute('role') === 'alertdialog') return false;
@@ -2302,35 +2340,47 @@
       const isOverview = this.isContextOverviewModal(modal);
 
       // 1. Strip Tailwind classes that lock width or center via transform/transitions:
+      const CONTEXT_STRIP_CLASSES = [
+        'left-1/2',
+        'top-1/2',
+        'inset-0',
+        'w-full',
+        'w-[calc(100vw-var(--spacing-overlay-viewport-total))]',
+        '-translate-x-1/2',
+        '-translate-y-1/2',
+        'translate-x-1/2',
+        'translate-y-1/2',
+        'm-auto',
+        'max-w-[480px]',
+        'max-w-[420px]',
+        'max-w-md',
+        'max-w-lg',
+        'h-[512px]',
+        'duration-200',
+        'overflow-hidden'
+      ];
+      const INNER_STRIP_CLASSES = ['max-w-[420px]', 'max-w-[480px]', 'max-w-md', 'max-w-lg', '_maw-420px', '_maw-480px', '_w-420px', '_w-480px'];
       const stripClasses = () => {
-        modal.classList.remove(
-          'left-1/2',
-          'top-1/2',
-          'inset-0',
-          'w-full',
-          'w-[calc(100vw-var(--spacing-overlay-viewport-total))]',
-          '-translate-x-1/2', 
-          '-translate-y-1/2', 
-          'translate-x-1/2', 
-          'translate-y-1/2', 
-          'm-auto',
-          'max-w-[480px]',
-          'max-w-[420px]',
-          'max-w-md',
-          'max-w-lg',
-          'h-[512px]',
-          'duration-200',
-          'overflow-hidden'
-        );
+        const toRemove = CONTEXT_STRIP_CLASSES.filter(c => modal.classList.contains(c));
+        if (toRemove.length > 0) {
+          modal.classList.remove(...toRemove);
+        }
 
         // Strip fixed max-width and width from inner containers
         const innerContainers = modal.querySelectorAll(':scope > div, :scope > .is_View, :scope > div > div, :scope > .is_View > div, [data-slot="aid-dialog-content"], [data-slot="aid-dialog-content"] > div');
         innerContainers.forEach(el => {
           if (el.classList.contains('aid-qol-modal-corner-resizer')) return;
           if (el.closest('[role="tabpanel"], .is_ScrollView, [data-keyboard-scroll-region], [data-radix-scroll-area-viewport], [data-radix-scroll-area-root]')) return;
-          el.classList.remove('max-w-[420px]', 'max-w-[480px]', 'max-w-md', 'max-w-lg', '_maw-420px', '_maw-480px', '_w-420px', '_w-480px');
-          el.style.setProperty('max-width', 'none', 'important');
-          el.style.setProperty('width', '100%', 'important');
+          const innerToRemove = INNER_STRIP_CLASSES.filter(c => el.classList.contains(c));
+          if (innerToRemove.length > 0) {
+            el.classList.remove(...innerToRemove);
+          }
+          if (el.style.getPropertyValue('max-width') !== 'none') {
+            el.style.setProperty('max-width', 'none', 'important');
+          }
+          if (el.style.getPropertyValue('width') !== '100%') {
+            el.style.setProperty('width', '100%', 'important');
+          }
         });
       };
       stripClasses();
@@ -2431,30 +2481,42 @@
       ensureResizer();
 
       // Ensure resizer remains attached to outer dialog and classes stay stripped if React re-renders modal
+      let isMutating = false;
       const resizerObserver = new MutationObserver(() => {
-        if (!modal.isConnected) {
+        if (isMutating) return;
+        if (!modal.isConnected || this.isMonacoScriptEditor(modal)) {
           resizerObserver.disconnect();
           return;
         }
-        stripClasses();
-        const currentIsOverview = this.isContextOverviewModal(modal);
-        if (!modal.classList.contains('aid-qol-context-modal')) {
-          modal.classList.add('aid-qol-context-modal');
-        }
-        if (currentIsOverview) {
-          if (!modal.classList.contains('aid-qol-context-overview')) {
-            modal.classList.add('aid-qol-context-overview');
+        isMutating = true;
+        try {
+          stripClasses();
+          const currentIsOverview = this.isContextOverviewModal(modal);
+          if (!modal.classList.contains('aid-qol-context-modal')) {
+            modal.classList.add('aid-qol-context-modal');
           }
-          modal.classList.remove('aid-qol-context-submodal');
-          this.makeTokenBarResponsive(modal);
-        } else {
-          if (!modal.classList.contains('aid-qol-context-submodal')) {
-            modal.classList.add('aid-qol-context-submodal');
+          if (currentIsOverview) {
+            if (!modal.classList.contains('aid-qol-context-overview')) {
+              modal.classList.add('aid-qol-context-overview');
+            }
+            if (modal.classList.contains('aid-qol-context-submodal')) {
+              modal.classList.remove('aid-qol-context-submodal');
+            }
+            this.makeTokenBarResponsive(modal);
+          } else {
+            if (!modal.classList.contains('aid-qol-context-submodal')) {
+              modal.classList.add('aid-qol-context-submodal');
+            }
+            if (modal.classList.contains('aid-qol-context-overview')) {
+              modal.classList.remove('aid-qol-context-overview');
+            }
           }
-          modal.classList.remove('aid-qol-context-overview');
-        }
-        if (!modal.querySelector(':scope > .aid-qol-modal-corner-resizer')) {
-          ensureResizer();
+          if (!modal.querySelector(':scope > .aid-qol-modal-corner-resizer')) {
+            ensureResizer();
+          }
+        } finally {
+          resizerObserver.takeRecords();
+          isMutating = false;
         }
       });
       resizerObserver.observe(modal, { childList: true, attributes: true, attributeFilter: ['class'] });
@@ -2498,35 +2560,41 @@
       Logger.log('Setting up Script modal:', modal);
 
       // 1. Strip Tailwind classes that lock width or center via transform/transitions:
+      const SCRIPT_STRIP_CLASSES = [
+        'left-1/2',
+        'top-1/2',
+        'inset-0',
+        'w-full',
+        'w-[calc(100vw-var(--spacing-overlay-viewport-total))]',
+        '-translate-x-1/2',
+        '-translate-y-1/2',
+        'translate-x-1/2',
+        'translate-y-1/2',
+        'm-auto',
+        'max-w-[480px]',
+        'max-w-[420px]',
+        'max-w-md',
+        'max-w-lg',
+        'max-w-xl',
+        'max-w-2xl',
+        'max-w-3xl',
+        'max-w-4xl',
+        'max-w-5xl',
+        'max-w-6xl',
+        'h-[512px]',
+        'duration-200',
+        'overflow-hidden',
+        'aid-qol-context-modal',
+        'aid-qol-context-submodal',
+        'aid-qol-context-overview'
+      ];
+      const removedOriginalClasses = new Set();
       const stripClasses = () => {
-        modal.classList.remove(
-          'left-1/2',
-          'top-1/2',
-          'inset-0',
-          'w-full',
-          'w-[calc(100vw-var(--spacing-overlay-viewport-total))]',
-          '-translate-x-1/2', 
-          '-translate-y-1/2', 
-          'translate-x-1/2', 
-          'translate-y-1/2', 
-          'm-auto',
-          'max-w-[480px]',
-          'max-w-[420px]',
-          'max-w-md',
-          'max-w-lg',
-          'max-w-xl',
-          'max-w-2xl',
-          'max-w-3xl',
-          'max-w-4xl',
-          'max-w-5xl',
-          'max-w-6xl',
-          'h-[512px]',
-          'duration-200',
-          'overflow-hidden',
-          'aid-qol-context-modal',
-          'aid-qol-context-submodal',
-          'aid-qol-context-overview'
-        );
+        const toRemove = SCRIPT_STRIP_CLASSES.filter(c => modal.classList.contains(c));
+        if (toRemove.length > 0) {
+          toRemove.forEach(c => removedOriginalClasses.add(c));
+          modal.classList.remove(...toRemove);
+        }
       };
       stripClasses();
 
@@ -2598,20 +2666,63 @@
       ensureResizer();
 
       // Ensure resizer remains attached to outer dialog and classes stay stripped if React re-renders modal
-      const resizerObserver = new MutationObserver(() => {
+      let isMutating = false;
+      let monacoSubtreeObserver = null;
+      let resizerObserver = null;
+
+      const rollbackForMonaco = () => {
+        if (resizerObserver) resizerObserver.disconnect();
+        if (monacoSubtreeObserver) monacoSubtreeObserver.disconnect();
+        modal.classList.remove('aid-qol-script-modal', 'aid-qol-modal-maximized');
+        if (removedOriginalClasses.size > 0) {
+          modal.classList.add(...removedOriginalClasses);
+        }
+        modal.classList.add('aid-qol-native-modal');
+        delete modal.dataset.aidQolScriptModal;
+        const resizer = modal.querySelector(':scope > .aid-qol-modal-corner-resizer');
+        if (resizer) resizer.remove();
+        ['position', 'left', 'top', 'width', 'height', 'right', 'bottom', 'margin', 'transform', 'transition'].forEach(prop => {
+          modal.style.removeProperty(prop);
+        });
+      };
+
+      resizerObserver = new MutationObserver(() => {
+        if (isMutating) return;
         if (!modal.isConnected) {
           resizerObserver.disconnect();
+          if (monacoSubtreeObserver) monacoSubtreeObserver.disconnect();
           return;
         }
-        stripClasses();
-        if (!modal.classList.contains('aid-qol-script-modal')) {
-          modal.classList.add('aid-qol-script-modal');
+        if (this.isMonacoScriptEditor(modal)) {
+          rollbackForMonaco();
+          return;
         }
-        if (!modal.querySelector(':scope > .aid-qol-modal-corner-resizer')) {
-          ensureResizer();
+        isMutating = true;
+        try {
+          stripClasses();
+          if (!modal.classList.contains('aid-qol-script-modal')) {
+            modal.classList.add('aid-qol-script-modal');
+          }
+          if (!modal.querySelector(':scope > .aid-qol-modal-corner-resizer')) {
+            ensureResizer();
+          }
+        } finally {
+          resizerObserver.takeRecords();
+          isMutating = false;
         }
       });
       resizerObserver.observe(modal, { childList: true, attributes: true, attributeFilter: ['class'] });
+
+      monacoSubtreeObserver = new MutationObserver(() => {
+        if (!modal.isConnected) {
+          monacoSubtreeObserver.disconnect();
+          return;
+        }
+        if (this.isMonacoScriptEditor(modal)) {
+          rollbackForMonaco();
+        }
+      });
+      monacoSubtreeObserver.observe(modal, { childList: true, subtree: true });
 
       // 6. Locate the visible header row to use as the drag handle
       const tryAttachHeader = (retries = 6) => {
@@ -3317,7 +3428,7 @@
       }
       if (existing) return;
 
-      const nonStorySelector = 'textarea:not(#game-text-input, [aria-label="Action input" i], [data-undo-redo-editor-field="actionInput"], .aid-qol-config-modal *, #gameplay-output *, #gameplay-story-scrollview *, [aria-label="Story" i] *, #game-text-input-controller *, [data-gameplay-story-row-index] *, [data-gameplay-story-item-index] *, [data-gameplay-story-action-id] *)';
+      const nonStorySelector = 'textarea:not(#game-text-input, [aria-label="Action input" i], [data-undo-redo-editor-field="actionInput"], .aid-qol-config-modal *, .monaco-editor *, textarea.inputarea, #gameplay-output *, #gameplay-story-scrollview *, [aria-label="Story" i] *, #game-text-input-controller *, [data-gameplay-story-row-index] *, [data-gameplay-story-item-index] *, [data-gameplay-story-action-id] *)';
 
       const css = `
         /* 
@@ -3413,8 +3524,8 @@
         }
 
         /* 
-         * Explicitly disable resizing and hide resize handle for textareas in the story half of the screen:
-         * running story paragraphs, story actions, and next prompt input dock.
+         * Explicitly disable resizing and hide resize handle for textareas in the story half of the screen
+         * and Monaco editor internal input areas.
          */
         #gameplay-output textarea,
         #gameplay-story-scrollview textarea,
@@ -3423,6 +3534,8 @@
         [data-gameplay-story-row-index] textarea,
         [data-gameplay-story-item-index] textarea,
         [data-gameplay-story-action-id] textarea,
+        .monaco-editor textarea,
+        textarea.inputarea,
         #game-text-input,
         [aria-label="Action input" i],
         [data-undo-redo-editor-field="actionInput"] {
@@ -3436,6 +3549,8 @@
         [data-gameplay-story-row-index] textarea::-webkit-resizer,
         [data-gameplay-story-item-index] textarea::-webkit-resizer,
         [data-gameplay-story-action-id] textarea::-webkit-resizer,
+        .monaco-editor textarea::-webkit-resizer,
+        textarea.inputarea::-webkit-resizer,
         #game-text-input::-webkit-resizer,
         [aria-label="Action input" i]::-webkit-resizer,
         [data-undo-redo-editor-field="actionInput"]::-webkit-resizer {
@@ -3457,8 +3572,9 @@
     isStoryTextarea(textarea) {
       if (!textarea) return false;
       if (textarea.id === 'game-text-input') return true;
+      if (textarea.classList?.contains('inputarea')) return true;
       if (textarea.matches && textarea.matches('[aria-label="Action input" i], [data-undo-redo-editor-field="actionInput"]')) return true;
-      return !!textarea.closest('#gameplay-output, #gameplay-story-scrollview, [aria-label="Story" i], #game-text-input-controller, [data-gameplay-story-row-index], [data-gameplay-story-item-index], [data-gameplay-story-action-id], .aid-qol-config-modal');
+      return !!textarea.closest('#gameplay-output, #gameplay-story-scrollview, [aria-label="Story" i], #game-text-input-controller, [data-gameplay-story-row-index], [data-gameplay-story-item-index], [data-gameplay-story-action-id], .aid-qol-config-modal, .monaco-editor');
     },
 
     /**
@@ -6168,7 +6284,7 @@
               surfaces.push('Story Card Editor');
             } else if (StoryCardModalModule.isContextViewerModal(el)) {
               surfaces.push('Context Viewer');
-            } else if (StoryCardModalModule.isScriptModal(el)) {
+            } else if (StoryCardModalModule.isScriptModal(el) || StoryCardModalModule.isMonacoScriptEditor(el)) {
               surfaces.push('Script Editor');
             }
           }
@@ -6209,8 +6325,10 @@
     hookFetch() {
       const targetWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
       const origFetch = targetWin.fetch;
+      if (typeof origFetch !== 'function' || origFetch._aidQolHooked) return;
+
       const self = this;
-      targetWin.fetch = async function (...args) {
+      const wrappedFetch = function (...args) {
         try {
           const [res, init] = args;
           const url = typeof res === 'string' ? res : res?.url;
@@ -6230,10 +6348,12 @@
               if (clean.length > 20) {
                 const isNew = self.activeToken !== clean;
                 self.activeToken = clean;
-                GM_setValue('aid_last_auth_token', clean);
-                self.updateUI();
-                if (isNew && typeof CreditIndicatorModule !== 'undefined') {
-                  CreditIndicatorModule.debouncedRefresh(300);
+                if (isNew) {
+                  GM_setValue('aid_last_auth_token', clean);
+                  self.updateUI();
+                  if (typeof CreditIndicatorModule !== 'undefined') {
+                    CreditIndicatorModule.debouncedRefresh(300);
+                  }
                 }
               }
             }
@@ -6248,8 +6368,11 @@
             }
           }
         } catch (_) {}
-        return origFetch.apply(targetWin, args);
+        const receiver = (this && this !== globalThis) ? this : targetWin;
+        return Reflect.apply(origFetch, receiver, args);
       };
+      wrappedFetch._aidQolHooked = true;
+      targetWin.fetch = wrappedFetch;
     },
 
     getTokenFromStorage() {
@@ -6685,9 +6808,9 @@
         }
 
         const endpoint = DevBridgeModule.apiEndpoint || 'https://api.aidungeon.com/graphql';
-        const fetchFn = (typeof unsafeWindow !== 'undefined' && unsafeWindow.fetch) ? unsafeWindow.fetch : window.fetch;
+        const fetchTarget = (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.fetch === 'function') ? unsafeWindow : window;
 
-        const res = await fetchFn(endpoint, {
+        const res = await fetchTarget.fetch(endpoint, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
