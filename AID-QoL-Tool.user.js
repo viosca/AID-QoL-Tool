@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         AID-QoL-Tool
-// @version      3.8.9
+// @version      3.9.0
 // @description  Modular Quality-of-Life enhancements for AI Dungeon (Auto-quoting, Hotkeys, Action Toggle, Story Card, Context & Script Modals, Game Menu Resizing, Theme & Typography Manager, Credit Flame Indicator, Antigravity Dev Bridge).
 // @author       viosca
 // @match        https://aidungeon.com/*
@@ -8,6 +8,7 @@
 // @icon         https://play-lh.googleusercontent.com/ALmVcUVvR8X3q-hOUbcR7S__iicLgIWDwM9K_9PJy87JnK1XfHSi_tp1sUlJJBVsiSc
 // @grant        GM_getValue
 // @grant        GM_setValue
+// @grant        GM_addValueChangeListener
 // @grant        GM_registerMenuCommand
 // @grant        GM_addStyle
 // @grant        GM_setClipboard
@@ -26,7 +27,7 @@
 (function () {
   'use strict';
 
-  const SCRIPT_VERSION = '3.8.9';
+  const SCRIPT_VERSION = '3.9.0';
 
   // =========================================================================
   // Configuration & State
@@ -111,6 +112,16 @@
     keyContinueAdventure: 'V',
     keyCharacterName: 'Z',
     keyOpenSettings: ',',
+    keyTogglePopupLog: 'L',
+
+    // Popup Log Utility
+    popupLogAutoOpen: false,
+    popupLogHideToasts: false,
+    popupLogShowFloatingPill: true,
+    popupLogPillPos: { left: 14, bottom: 14 },
+    popupLogMaxEntries: 250,
+    popupLogFilter: 'popups',
+    popupLogWindowState: { left: null, top: null, width: 420, height: 340 },
 
     // Diagnostics
     debugLogging: false
@@ -209,6 +220,15 @@
   );
 
   GM_registerMenuCommand(
+    '📋 Open Popup Log Viewer',
+    () => {
+      if (typeof PopupLogModule !== 'undefined') {
+        PopupLogModule.open();
+      }
+    }
+  );
+
+  GM_registerMenuCommand(
     `Debug Logs: ${CONFIG.get('debugLogging') ? 'ENABLED' : 'DISABLED'} (Click to toggle)`,
     () => {
       CONFIG.set('debugLogging', !CONFIG.get('debugLogging'));
@@ -231,9 +251,15 @@
     },
     warn(...args) {
       console.warn(this.prefix, ...args);
+      if (typeof PopupLogModule !== 'undefined' && PopupLogModule._initialized) {
+        PopupLogModule.record({ source: 'warn', category: 'error', text: args.map(a => (a instanceof Error ? a.message : (typeof a === 'object' ? JSON.stringify(a) : String(a)))).join(' ') });
+      }
     },
     error(...args) {
       console.error(this.prefix, ...args);
+      if (typeof PopupLogModule !== 'undefined' && PopupLogModule._initialized) {
+        PopupLogModule.record({ source: 'error', category: 'error', text: args.map(a => (a instanceof Error ? a.message : (typeof a === 'object' ? JSON.stringify(a) : String(a)))).join(' ') });
+      }
     }
   };
 
@@ -786,6 +812,7 @@
         { key: CONFIG.get('keyUserProfile'), isPlay: false, action: () => this.openUserProfile(isPlayPage) },
         { key: CONFIG.get('keyContinueAdventure'), isPlay: false, action: () => this.continueAdventure() },
         { key: CONFIG.get('keyCharacterName'), isPlay: true, action: () => this.editCharacterName() },
+        { key: CONFIG.get('keyTogglePopupLog', 'L'), isPlay: false, action: () => PopupLogModule.toggle() },
       ];
 
       for (const item of keyMap) {
@@ -1114,36 +1141,48 @@
       this.syncTheme();
     },
 
+    cleanInteractiveClasses(classStr) {
+      return String(classStr || '')
+        .replace(/\b_pe-none\b/g, '')
+        .replace(/\b_o-0--5\b/g, '')
+        .replace(/\b_o-0\b/g, '')
+        .replace(/\b_o-0--4\b/g, '')
+        .trim();
+    },
+
     syncTheme() {
       const undoBtn = document.querySelector('[aria-label="Undo change" i], [data-fs-element="AID Undo" i]');
       const btn = document.getElementById(this.buttonId);
       const settingsBtn = document.getElementById('aid-qol-settings-btn');
+      const logBtn = document.getElementById('aid-qol-log-btn');
       if (!undoBtn || !btn || !settingsBtn) return;
 
       const undoWrapper = undoBtn.parentElement;
-      const actionWrapper = document.getElementById('aid-qol-action-toggle-wrapper');
-      const settingsWrapper = document.getElementById('aid-qol-settings-wrapper');
+      const wrappers = [
+        document.getElementById('aid-qol-action-toggle-wrapper'),
+        document.getElementById('aid-qol-settings-wrapper'),
+        document.getElementById('aid-qol-log-wrapper')
+      ].filter(Boolean);
 
-      if (undoWrapper && actionWrapper && settingsWrapper) {
-        if (actionWrapper.className !== undoWrapper.className) {
-          actionWrapper.className = undoWrapper.className;
-        }
-        if (settingsWrapper.className !== undoWrapper.className) {
-          settingsWrapper.className = undoWrapper.className;
-        }
+      if (undoWrapper) {
+        const cleanWrapperClasses = this.cleanInteractiveClasses(undoWrapper.className);
+        wrappers.forEach(w => {
+          if (w.className !== cleanWrapperClasses) {
+            w.className = cleanWrapperClasses;
+          }
+          w.style.setProperty('pointer-events', 'auto', 'important');
+          w.style.setProperty('opacity', '1', 'important');
+        });
       }
 
       // Sync button classes (keeping buttons active and enabled)
       if (undoBtn.className) {
-        const cleanClasses = undoBtn.className
-          .replace(/\b_pe-none\b/g, '')
-          .replace(/\b_o-0--5\b/g, '')
-          .replace(/\b_o-0\b/g, '')
-          .replace(/\b_o-0--4\b/g, '')
-          .trim();
-
-        btn.className = cleanClasses;
-        settingsBtn.className = cleanClasses;
+        const cleanClasses = this.cleanInteractiveClasses(undoBtn.className);
+        [btn, settingsBtn, logBtn].filter(Boolean).forEach(el => {
+          if (el.className !== cleanClasses) {
+            el.className = cleanClasses;
+          }
+        });
       }
 
       // Ensure colors match active theme font & background colors
@@ -1156,10 +1195,10 @@
         const bgColor = comp.backgroundColor;
         const color = iconComp.color || comp.color;
 
-        [btn, settingsBtn].forEach(el => {
-          el.style.pointerEvents = 'auto';
-          el.style.opacity = '1';
-          el.style.cursor = 'pointer';
+        [btn, settingsBtn, logBtn].filter(Boolean).forEach(el => {
+          el.style.setProperty('pointer-events', 'auto', 'important');
+          el.style.setProperty('opacity', '1', 'important');
+          el.style.setProperty('cursor', 'pointer', 'important');
 
           if (borderColor && borderColor !== 'transparent' && borderColor !== 'rgba(0, 0, 0, 0)') {
             el.style.borderColor = borderColor;
@@ -1178,6 +1217,59 @@
       }
     },
 
+    createClonedButton(undoBtn, { wrapperId, btnId, title, ariaLabel, labelText, onActivate, badgeId = null }) {
+      const wrapper = undoBtn.parentElement.cloneNode(false);
+      wrapper.id = wrapperId;
+      wrapper.removeAttribute('data-fs-element');
+      wrapper.removeAttribute('aria-disabled');
+      wrapper.className = this.cleanInteractiveClasses(wrapper.className);
+      wrapper.style.setProperty('position', 'relative', 'important');
+      wrapper.style.setProperty('overflow', 'visible', 'important');
+      wrapper.style.setProperty('pointer-events', 'auto', 'important');
+      wrapper.style.setProperty('opacity', '1', 'important');
+      wrapper.style.setProperty('width', 'auto', 'important');
+
+      const btn = undoBtn.cloneNode(false);
+      btn.id = btnId;
+      if (title) btn.title = title;
+      if (ariaLabel) btn.setAttribute('aria-label', ariaLabel);
+      btn.removeAttribute('data-fs-element');
+      btn.removeAttribute('aria-disabled');
+      btn.setAttribute('tabindex', '0');
+      btn.className = this.cleanInteractiveClasses(btn.className);
+      btn.style.setProperty('pointer-events', 'auto', 'important');
+      btn.style.setProperty('opacity', '1', 'important');
+      btn.style.setProperty('cursor', 'pointer', 'important');
+
+      const label = document.createElement('span');
+      label.className = 'aid-qol-btn-label';
+      label.textContent = labelText;
+      btn.appendChild(label);
+
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onActivate();
+      });
+      btn.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          e.stopPropagation();
+          onActivate();
+        }
+      });
+
+      wrapper.appendChild(btn);
+
+      if (badgeId) {
+        const badge = document.createElement('span');
+        badge.id = badgeId;
+        wrapper.appendChild(badge);
+      }
+
+      return { wrapper, btn };
+    },
+
     injectButton(targetElement) {
       const undoBtn = document.querySelector('[aria-label="Undo change" i], [data-fs-element="AID Undo" i]');
       if (!undoBtn || !undoBtn.parentElement) return;
@@ -1187,9 +1279,10 @@
 
       const actionWrapper = document.getElementById('aid-qol-action-toggle-wrapper');
       const settingsWrapper = document.getElementById('aid-qol-settings-wrapper');
+      const logWrapper = document.getElementById('aid-qol-log-wrapper');
 
-      // If both elements already exist and are seated inside buttonRow, just sync theme
-      if (actionWrapper && settingsWrapper && buttonRow.contains(actionWrapper) && buttonRow.contains(settingsWrapper)) {
+      // If all elements already exist and are seated inside buttonRow, just sync theme
+      if (actionWrapper && settingsWrapper && logWrapper && buttonRow.contains(actionWrapper) && buttonRow.contains(settingsWrapper) && buttonRow.contains(logWrapper)) {
         this.syncTheme();
         return;
       }
@@ -1197,87 +1290,47 @@
       // Clean up any stale wrappers or buttons
       actionWrapper?.remove();
       settingsWrapper?.remove();
+      logWrapper?.remove();
       document.getElementById(this.buttonId)?.remove();
       document.getElementById('aid-qol-settings-btn')?.remove();
+      document.getElementById('aid-qol-log-btn')?.remove();
 
-      // Clone undoBtn's parent theme wrapper to perfectly inherit native layout, sizing, and squircle shape
-      const newActionWrapper = undoBtn.parentElement.cloneNode(true);
-      newActionWrapper.id = 'aid-qol-action-toggle-wrapper';
-      const actionBtn = newActionWrapper.querySelector('[role="button"]') || newActionWrapper.firstElementChild;
-      if (!actionBtn) return;
-
-      actionBtn.id = this.buttonId;
-      actionBtn.removeAttribute('data-fs-element');
-      actionBtn.removeAttribute('aria-disabled');
-      actionBtn.classList.remove('_pe-none', '_o-0--5', '_o-0', '_o-0--4');
-      actionBtn.style.pointerEvents = 'auto';
-      actionBtn.style.opacity = '1';
-      actionBtn.style.cursor = 'pointer';
-
-      // CRITICAL: completely clear innerHTML to prevent any duplicate/ghost w_undo icon
-      actionBtn.innerHTML = '';
-
-      const actionLabel = document.createElement('span');
-      actionLabel.className = 'aid-qol-btn-label';
-      actionLabel.textContent = CONFIG.get('actionsVisible', true) ? 'A+' : 'A-';
-      actionBtn.appendChild(actionLabel);
-
-      actionBtn.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        this.toggle();
-      });
-      actionBtn.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          e.stopPropagation();
-          this.toggle();
-        }
+      const { wrapper: newActionWrapper } = this.createClonedButton(undoBtn, {
+        wrapperId: 'aid-qol-action-toggle-wrapper',
+        btnId: this.buttonId,
+        labelText: CONFIG.get('actionsVisible', true) ? 'A+' : 'A-',
+        onActivate: () => this.toggle()
       });
 
-      // Clone for Settings button as well
-      const newSettingsWrapper = undoBtn.parentElement.cloneNode(true);
-      newSettingsWrapper.id = 'aid-qol-settings-wrapper';
-      const settingsBtn = newSettingsWrapper.querySelector('[role="button"]') || newSettingsWrapper.firstElementChild;
-      if (!settingsBtn) return;
-
-      settingsBtn.id = 'aid-qol-settings-btn';
-      settingsBtn.title = 'AID-QoL Settings (Alt+Ctrl+,)';
-      settingsBtn.setAttribute('aria-label', 'AID-QoL Settings');
-      settingsBtn.removeAttribute('data-fs-element');
-      settingsBtn.removeAttribute('aria-disabled');
-      settingsBtn.classList.remove('_pe-none', '_o-0--5', '_o-0', '_o-0--4');
-      settingsBtn.style.pointerEvents = 'auto';
-      settingsBtn.style.opacity = '1';
-      settingsBtn.style.cursor = 'pointer';
-
-      // CRITICAL: completely clear innerHTML
-      settingsBtn.innerHTML = '';
-
-      const settingsLabel = document.createElement('span');
-      settingsLabel.className = 'aid-qol-btn-label';
-      settingsLabel.textContent = '⚙';
-      settingsBtn.appendChild(settingsLabel);
-
-      settingsBtn.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        ConfigUIModule.open();
+      const { wrapper: newSettingsWrapper } = this.createClonedButton(undoBtn, {
+        wrapperId: 'aid-qol-settings-wrapper',
+        btnId: 'aid-qol-settings-btn',
+        title: 'AID-QoL Tool Settings (Alt+Ctrl+,)',
+        ariaLabel: 'AID-QoL Tool Settings',
+        labelText: '🛠️',
+        onActivate: () => ConfigUIModule.open()
       });
-      settingsBtn.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          e.stopPropagation();
-          ConfigUIModule.open();
-        }
+
+      const { wrapper: newLogWrapper } = this.createClonedButton(undoBtn, {
+        wrapperId: 'aid-qol-log-wrapper',
+        btnId: 'aid-qol-log-btn',
+        title: `Popup Log Viewer (${CONFIG.get('keyTogglePopupLog', 'L')})`,
+        ariaLabel: 'AID-QoL Popup Log',
+        labelText: '📋',
+        badgeId: 'aid-qol-log-badge',
+        onActivate: () => PopupLogModule.toggle()
       });
 
       buttonRow.appendChild(newActionWrapper);
       buttonRow.appendChild(newSettingsWrapper);
+      buttonRow.appendChild(newLogWrapper);
 
       this.updateButtonDisplay();
       this.syncTheme();
-      Logger.log('Injected Action Toggle and Settings buttons cleanly via native clone');
+      if (typeof PopupLogModule !== 'undefined') {
+        PopupLogModule.updateUnreadBadge();
+      }
+      Logger.log('Injected Action Toggle, Settings, and Popup Log buttons cleanly via shallow native clone');
     }
   };
 
@@ -5163,6 +5216,10 @@
                   <span class="aid-qol-key-label">Edit Character Name</span>
                   <input type="text" maxlength="1" id="cfg-keyCharacterName" class="aid-qol-key-input">
                 </div>
+                <div class="aid-qol-key-item">
+                  <span class="aid-qol-key-label">Toggle Popup Log</span>
+                  <input type="text" maxlength="1" id="cfg-keyTogglePopupLog" class="aid-qol-key-input">
+                </div>
               </div>
             </div>
 
@@ -5514,6 +5571,28 @@
                   <input type="checkbox" id="cfg-gen-debug"> Enable Debug Logging in Developer Console
                 </label>
               </div>
+
+              <div class="aid-qol-section-title" style="margin-top: 18px;">Popup Log &amp; Toast Notifications</div>
+              <div class="aid-qol-field-group">
+                <label class="aid-qol-checkbox-label">
+                  <input type="checkbox" id="cfg-gen-popup-log-auto"> Auto-open Popup Log window on page load
+                </label>
+              </div>
+              <div class="aid-qol-field-group">
+                <label class="aid-qol-checkbox-label">
+                  <input type="checkbox" id="cfg-gen-popup-log-hide-toasts"> Hide toast popups on screen (still recorded in Popup Log)
+                </label>
+              </div>
+              <div class="aid-qol-field-group">
+                <label class="aid-qol-checkbox-label">
+                  <input type="checkbox" id="cfg-gen-popup-log-pill"> Show floating bottom-left 📋 Popup Log button
+                </label>
+              </div>
+              <div style="margin-top: 10px;">
+                <button type="button" class="aid-qol-btn aid-qol-btn-secondary" id="cfg-open-popup-log-btn">
+                  📋 Open Popup Log Viewer
+                </button>
+              </div>
             </div>
 
             <!-- Dev Bridge Tab -->
@@ -5556,7 +5635,10 @@
           </div>
 
           <div class="aid-qol-config-footer">
-            <button class="aid-qol-btn aid-qol-btn-danger" id="cfg-btn-reset">Reset to Defaults</button>
+            <div style="display: flex; gap: 8px; align-items: center;">
+              <button class="aid-qol-btn aid-qol-btn-danger" id="cfg-btn-reset">Reset to Defaults</button>
+              <button type="button" class="aid-qol-btn aid-qol-btn-secondary" id="cfg-footer-popup-log-btn" title="Open Popup Log Viewer (Alt+Ctrl+L)">📋 Popup Log</button>
+            </div>
             <div class="aid-qol-footer-right">
               <button class="aid-qol-btn aid-qol-btn-secondary" id="cfg-btn-cancel">Cancel</button>
               <button class="aid-qol-btn aid-qol-btn-primary" id="cfg-btn-save">Save & Apply</button>
@@ -5826,6 +5908,20 @@
         });
       });
 
+      // Popup Log buttons in General tab and Footer
+      document.getElementById('cfg-open-popup-log-btn')?.addEventListener('click', () => {
+        this.close();
+        if (typeof PopupLogModule !== 'undefined') {
+          PopupLogModule.open();
+        }
+      });
+      document.getElementById('cfg-footer-popup-log-btn')?.addEventListener('click', () => {
+        this.close();
+        if (typeof PopupLogModule !== 'undefined') {
+          PopupLogModule.open();
+        }
+      });
+
       // Dev Bridge buttons
       document.getElementById('aid-bridge-sync-btn')?.addEventListener('click', () => {
         DevBridgeModule.syncToBridge();
@@ -5879,7 +5975,7 @@
         'keyTakeTurn', 'keyContinue', 'keyRetry', 'keyRetryHistory', 'keyErase',
         'keyModeDo', 'keyModeSay', 'keyModeStory', 'keyModeSee', 'keyToggleActions',
         'keyGameMenu', 'keyScrollTop', 'keyToggleSite', 'keyUserProfile',
-        'keyContinueAdventure', 'keyCharacterName'
+        'keyContinueAdventure', 'keyCharacterName', 'keyTogglePopupLog'
       ];
       for (const fieldId of keyFields) {
         const input = document.getElementById(`cfg-${fieldId}`);
@@ -5941,10 +6037,16 @@
       const genAutoFocus = document.getElementById('cfg-gen-autofocus');
       const genHotkeys = document.getElementById('cfg-gen-hotkeys-enabled');
       const genDebug = document.getElementById('cfg-gen-debug');
+      const genLogAuto = document.getElementById('cfg-gen-popup-log-auto');
+      const genLogHideToasts = document.getElementById('cfg-gen-popup-log-hide-toasts');
+      const genLogPill = document.getElementById('cfg-gen-popup-log-pill');
       if (genAutoQuote) genAutoQuote.checked = !!CONFIG.get('autoQuoteDo', true);
       if (genAutoFocus) genAutoFocus.checked = !!CONFIG.get('autoFocusInput', true);
       if (genHotkeys) genHotkeys.checked = !!CONFIG.get('hotkeysEnabled', true);
       if (genDebug) genDebug.checked = !!CONFIG.get('debugLogging', false);
+      if (genLogAuto) genLogAuto.checked = !!CONFIG.get('popupLogAutoOpen', false);
+      if (genLogHideToasts) genLogHideToasts.checked = !!CONFIG.get('popupLogHideToasts', false);
+      if (genLogPill) genLogPill.checked = !!CONFIG.get('popupLogShowFloatingPill', true);
 
       // Theme & Typography Settings
       const savedPreset = CONFIG.get('themePreset', 'default');
@@ -6110,7 +6212,7 @@
         'keyTakeTurn', 'keyContinue', 'keyRetry', 'keyRetryHistory', 'keyErase',
         'keyModeDo', 'keyModeSay', 'keyModeStory', 'keyModeSee', 'keyToggleActions',
         'keyGameMenu', 'keyScrollTop', 'keyToggleSite', 'keyUserProfile',
-        'keyContinueAdventure', 'keyCharacterName'
+        'keyContinueAdventure', 'keyCharacterName', 'keyTogglePopupLog'
       ];
       for (const fieldId of keyFields) {
         const input = document.getElementById(`cfg-${fieldId}`);
@@ -6194,10 +6296,26 @@
       const genAutoFocus = document.getElementById('cfg-gen-autofocus');
       const genHotkeys = document.getElementById('cfg-gen-hotkeys-enabled');
       const genDebug = document.getElementById('cfg-gen-debug');
+      const genLogAuto = document.getElementById('cfg-gen-popup-log-auto');
+      const genLogHideToasts = document.getElementById('cfg-gen-popup-log-hide-toasts');
+      const genLogPill = document.getElementById('cfg-gen-popup-log-pill');
       if (genAutoQuote) CONFIG.set('autoQuoteDo', genAutoQuote.checked);
       if (genAutoFocus) CONFIG.set('autoFocusInput', genAutoFocus.checked);
       if (genHotkeys) CONFIG.set('hotkeysEnabled', genHotkeys.checked);
       if (genDebug) CONFIG.set('debugLogging', genDebug.checked);
+      if (genLogAuto) CONFIG.set('popupLogAutoOpen', genLogAuto.checked);
+      if (genLogHideToasts) {
+        CONFIG.set('popupLogHideToasts', genLogHideToasts.checked);
+        if (typeof PopupLogModule !== 'undefined') {
+          PopupLogModule.syncToastHidingState();
+        }
+      }
+      if (genLogPill) {
+        CONFIG.set('popupLogShowFloatingPill', genLogPill.checked);
+        if (typeof PopupLogModule !== 'undefined') {
+          PopupLogModule.syncFloatingPillState();
+        }
+      }
 
       // Save Theme & Typography Settings
       const themeSettings = this.gatherCurrentThemeUI();
@@ -6232,6 +6350,13 @@
     },
 
     showToast(msg) {
+      if (typeof PopupLogModule !== 'undefined' && PopupLogModule._initialized) {
+        PopupLogModule.record({ source: 'qol', category: 'qol', text: msg });
+      }
+      if (CONFIG.get('popupLogHideToasts', false)) {
+        return;
+      }
+
       const existing = document.querySelector('.aid-qol-toast');
       if (existing) existing.remove();
 
@@ -7015,6 +7140,964 @@
   };
 
   // =========================================================================
+  // Feature Module 10: Popup Log Utility (Cross-Tab Persistent Viewer)
+  // =========================================================================
+  const PopupLogModule = {
+    name: 'Popup Log Utility',
+    STORAGE_KEY: 'aid_qol_popup_log_v1',
+    LIVE_REGION_SELECTOR: '[role="status"], [role="alert"], [aria-live="polite"], [aria-live="assertive"]',
+    TOAST_ITEM_SELECTOR: '[data-sonner-toast], [data-radix-toast-viewport] > *, [data-slot*="toast" i], [role="status"], [role="alert"]',
+    IGNORE_ANCESTOR_SELECTOR: '[id^="aid-qol-"], [data-schemanix-modal="true"], #__next-route-announcer__, [data-nextjs-route-announcer], [role="dialog"], [role="alertdialog"], #gameplay-story-scrollview, #gameplay-output, textarea, input, .monaco-editor',
+
+    tabId: Math.random().toString(36).slice(2, 8),
+    seq: 0,
+    isOpen: false,
+    autoScroll: true,
+    searchQuery: '',
+    unreadCount: 0,
+    entriesCache: [],
+    pendingWrites: [],
+    flushTimer: null,
+    _isRecording: false,
+    _initialized: false,
+    recentDedupMap: new Map(),
+    containerEl: null,
+    observer: null,
+
+    init() {
+      this.injectStyles();
+      this.entriesCache = this.readStoredEntries();
+
+      if (typeof GM_addValueChangeListener === 'function') {
+        GM_addValueChangeListener(this.STORAGE_KEY, (_name, _oldVal, newVal, remote) => {
+          if (!remote) return;
+          this.entriesCache = Array.isArray(newVal) ? newVal : [];
+          if (this.isOpen) {
+            this.renderEntries();
+          } else {
+            this.unreadCount++;
+            this.updateUnreadBadge();
+          }
+        });
+      }
+
+      const syncFromStorage = () => {
+        const latest = this.readStoredEntries();
+        if (latest.length !== this.entriesCache.length || latest[latest.length - 1]?.id !== this.entriesCache[this.entriesCache.length - 1]?.id) {
+          this.entriesCache = latest;
+          if (this.isOpen) {
+            this.renderEntries();
+          }
+        }
+      };
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) syncFromStorage();
+      });
+      window.addEventListener('focus', syncFromStorage);
+
+      this.observeNativePopups();
+      this.syncFloatingPillState();
+      this._initialized = true;
+
+      if (CONFIG.get('popupLogAutoOpen', false)) {
+        this.open();
+      }
+    },
+
+    injectStyles() {
+      GM_addStyle(`
+        /* Hidden native toast mode: keep DOM node intact so React 19 unmounts cleanly without removeChild errors */
+        .aid-qol-hidden-native-toast {
+          opacity: 0 !important;
+          visibility: hidden !important;
+          pointer-events: none !important;
+          position: fixed !important;
+          left: -9999px !important;
+        }
+
+        /* Top-bar unread dot on 📋 Popup Log button */
+        #aid-qol-log-wrapper {
+          position: relative !important;
+          overflow: visible !important;
+        }
+        #aid-qol-log-badge {
+          position: absolute;
+          top: -2px;
+          right: -2px;
+          min-width: 8px;
+          height: 8px;
+          padding: 0 3px;
+          border-radius: 9999px;
+          background: #fb923c;
+          color: #09090b;
+          font-size: 9px;
+          font-weight: 700;
+          line-height: 12px;
+          text-align: center;
+          display: none;
+          pointer-events: none;
+          z-index: 2;
+          box-shadow: 0 0 6px rgba(251, 146, 60, 0.85);
+        }
+        #aid-qol-log-badge.has-count {
+          height: 12px;
+          min-width: 12px;
+          top: -3px;
+          right: -3px;
+        }
+
+        /* Bottom-left floating Popup Log pill (100% outside React DOM) */
+        #aid-qol-log-pill {
+          position: fixed;
+          z-index: 999940;
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          height: 32px;
+          padding: 0 10px;
+          border-radius: 9999px;
+          background: rgba(18, 18, 22, 0.84);
+          border: 1px solid rgba(255, 255, 255, 0.14);
+          color: #e4e4e7;
+          font-family: var(--font-tamagui-gameplay-sans, ui-sans-serif, system-ui, -apple-system, sans-serif);
+          font-size: 12px;
+          font-weight: 500;
+          cursor: pointer;
+          user-select: none;
+          box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+          backdrop-filter: blur(8px);
+          transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+          opacity: 0.86;
+        }
+        #aid-qol-log-pill:hover {
+          opacity: 1;
+          background: rgba(24, 24, 28, 0.96);
+          border-color: rgba(249, 115, 22, 0.55);
+          color: #ffffff;
+        }
+        #aid-qol-pill-badge {
+          display: none;
+          min-width: 16px;
+          height: 16px;
+          padding: 0 5px;
+          border-radius: 9999px;
+          background: #fb923c;
+          color: #09090b;
+          font-size: 10px;
+          font-weight: 700;
+          line-height: 16px;
+          text-align: center;
+        }
+
+        /* Non-blocking floating Popup Log window */
+        #aid-qol-popup-log-window {
+          position: fixed;
+          z-index: 999950;
+          background: rgba(12, 12, 14, 0.96);
+          color: #f4f4f5;
+          border: 1px solid rgba(255, 255, 255, 0.14);
+          border-radius: 10px;
+          box-shadow: 0 18px 48px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.05);
+          display: flex;
+          flex-direction: column;
+          overflow: hidden;
+          font-family: var(--font-tamagui-gameplay-sans, ui-sans-serif, system-ui, -apple-system, sans-serif);
+          box-sizing: border-box;
+          min-width: 300px;
+          min-height: 220px;
+          max-width: 96vw;
+          max-height: 92vh;
+          color-scheme: dark;
+          backdrop-filter: blur(8px);
+        }
+
+        .aid-qol-log-header {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          padding: 8px 10px;
+          background: rgba(255, 255, 255, 0.04);
+          border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+          cursor: grab;
+          user-select: none;
+          flex-shrink: 0;
+        }
+        .aid-qol-log-header:active {
+          cursor: grabbing;
+        }
+        .aid-qol-log-title {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          font-size: 13px;
+          font-weight: 600;
+          color: #ffffff;
+        }
+        .aid-qol-log-count {
+          font-size: 11px;
+          color: #a1a1aa;
+          font-weight: 500;
+        }
+        .aid-qol-log-actions {
+          display: flex;
+          align-items: center;
+          gap: 4px;
+        }
+        .aid-qol-log-icon-btn {
+          background: rgba(255, 255, 255, 0.06);
+          border: 1px solid rgba(255, 255, 255, 0.1);
+          color: #d4d4d8;
+          font-size: 11px;
+          padding: 3px 7px;
+          border-radius: 5px;
+          cursor: pointer;
+          line-height: 1.2;
+        }
+        .aid-qol-log-icon-btn:hover {
+          background: rgba(255, 255, 255, 0.14);
+          color: #ffffff;
+        }
+        .aid-qol-log-icon-btn.active {
+          background: rgba(249, 115, 22, 0.2);
+          border-color: rgba(249, 115, 22, 0.45);
+          color: #fb923c;
+        }
+
+        .aid-qol-log-toolbar {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 6px;
+          padding: 7px 10px;
+          background: rgba(0, 0, 0, 0.28);
+          border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+          flex-shrink: 0;
+        }
+        .aid-qol-log-filters {
+          display: flex;
+          gap: 4px;
+          flex-wrap: wrap;
+        }
+        .aid-qol-log-filter-btn {
+          background: transparent;
+          border: 1px solid rgba(255, 255, 255, 0.12);
+          color: #a1a1aa;
+          font-size: 11px;
+          padding: 2px 7px;
+          border-radius: 9999px;
+          cursor: pointer;
+        }
+        .aid-qol-log-filter-btn:hover {
+          color: #ffffff;
+          border-color: rgba(255, 255, 255, 0.25);
+        }
+        .aid-qol-log-filter-btn.active {
+          background: rgba(249, 115, 22, 0.2);
+          border-color: rgba(249, 115, 22, 0.5);
+          color: #fb923c;
+          font-weight: 600;
+        }
+        .aid-qol-log-search {
+          flex: 1;
+          min-width: 110px;
+          background: rgba(255, 255, 255, 0.05);
+          border: 1px solid rgba(255, 255, 255, 0.12);
+          border-radius: 5px;
+          color: #f4f4f5;
+          font-size: 11px;
+          padding: 3px 7px;
+          outline: none;
+        }
+        .aid-qol-log-search:focus {
+          border-color: rgba(249, 115, 22, 0.6);
+        }
+
+        .aid-qol-log-list {
+          flex: 1 1 0px;
+          min-height: 0;
+          overflow-y: auto;
+          padding: 8px 10px;
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+          scrollbar-width: thin;
+          scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
+        }
+        .aid-qol-log-empty {
+          margin: auto;
+          text-align: center;
+          font-size: 12px;
+          color: #71717a;
+          padding: 18px 12px;
+          line-height: 1.5;
+        }
+        .aid-qol-log-row {
+          display: flex;
+          flex-direction: column;
+          gap: 3px;
+          padding: 6px 8px;
+          border-radius: 6px;
+          background: rgba(255, 255, 255, 0.035);
+          border: 1px solid rgba(255, 255, 255, 0.06);
+          font-size: 12px;
+          line-height: 1.4;
+          word-break: break-word;
+          white-space: pre-wrap;
+        }
+        .aid-qol-log-row-meta {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          font-size: 10px;
+          color: #71717a;
+        }
+        .aid-qol-log-tag {
+          font-weight: 700;
+          font-size: 9px;
+          letter-spacing: 0.4px;
+          padding: 1px 5px;
+          border-radius: 4px;
+          text-transform: uppercase;
+        }
+        .aid-qol-log-tag.tag-aid {
+          background: rgba(56, 189, 248, 0.16);
+          color: #38bdf8;
+          border: 1px solid rgba(56, 189, 248, 0.3);
+        }
+        .aid-qol-log-tag.tag-qol {
+          background: rgba(249, 115, 22, 0.16);
+          color: #fb923c;
+          border: 1px solid rgba(249, 115, 22, 0.3);
+        }
+        .aid-qol-log-tag.tag-error {
+          background: rgba(239, 68, 68, 0.16);
+          color: #f87171;
+          border: 1px solid rgba(239, 68, 68, 0.3);
+        }
+        .aid-qol-log-row-text {
+          color: #e4e4e7;
+        }
+
+        .aid-qol-log-footer {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 10px;
+          padding: 6px 18px 6px 10px;
+          background: rgba(255, 255, 255, 0.03);
+          border-top: 1px solid rgba(255, 255, 255, 0.07);
+          font-size: 11px;
+          color: #a1a1aa;
+          flex-shrink: 0;
+        }
+        .aid-qol-log-footer label {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          cursor: pointer;
+          user-select: none;
+        }
+        .aid-qol-log-resizer {
+          position: absolute;
+          right: 0;
+          bottom: 0;
+          width: 16px;
+          height: 16px;
+          cursor: nwse-resize;
+          z-index: 5;
+          background-repeat: no-repeat;
+          background-position: bottom right;
+          background-size: 11px 11px;
+          background-image: linear-gradient(135deg, transparent 0%, transparent 45%, rgba(255, 255, 255, 0.35) 45%, rgba(255, 255, 255, 0.35) 58%, transparent 58%, transparent 75%, rgba(255, 255, 255, 0.35) 75%, rgba(255, 255, 255, 0.35) 88%, transparent 88%);
+        }
+      `);
+    },
+
+    readStoredEntries() {
+      try {
+        const raw = GM_getValue(this.STORAGE_KEY, []);
+        return Array.isArray(raw) ? raw : [];
+      } catch (_) {
+        return [];
+      }
+    },
+
+    normalizeText(text) {
+      return String(text || '')
+        .replace(/\r\n/g, '\n')
+        .replace(/[ \t]+/g, ' ')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim()
+        .slice(0, 2000);
+    },
+
+    record(entryInput) {
+      if (this._isRecording) return null;
+      this._isRecording = true;
+      try {
+        const text = this.normalizeText(entryInput?.text);
+        if (!text) return null;
+
+        const source = entryInput?.source || 'aid';
+        const category = entryInput?.category || (source === 'qol' ? 'qol' : (source === 'error' || source === 'warn' ? 'error' : 'aid'));
+        const dedupKey = `${category}:${text}`;
+        const now = Date.now();
+        const lastSeen = this.recentDedupMap.get(dedupKey);
+        if (lastSeen && (now - lastSeen) < 1500) {
+          return null;
+        }
+        this.recentDedupMap.set(dedupKey, now);
+        if (this.recentDedupMap.size > 100) {
+          const oldestKey = this.recentDedupMap.keys().next().value;
+          this.recentDedupMap.delete(oldestKey);
+        }
+
+        this.seq += 1;
+        const entry = {
+          id: `${now}-${this.tabId}-${this.seq}`,
+          ts: now,
+          source,
+          category,
+          host: window.location.hostname || 'aidungeon.com',
+          text
+        };
+
+        this.entriesCache = this.mergeAndCapEntries(this.entriesCache, [entry]);
+        this.pendingWrites.push(entry);
+        this.scheduleFlush();
+
+        if (this.isOpen) {
+          this.renderEntries();
+        } else {
+          this.unreadCount += 1;
+          this.updateUnreadBadge();
+        }
+        return entry;
+      } finally {
+        this._isRecording = false;
+      }
+    },
+
+    mergeAndCapEntries(baseList, additions) {
+      const maxEntries = Math.max(50, Number(CONFIG.get('popupLogMaxEntries', 250)) || 250);
+      const seenIds = new Set();
+      const merged = [];
+      for (const item of [...(Array.isArray(baseList) ? baseList : []), ...(Array.isArray(additions) ? additions : [])]) {
+        if (!item || !item.id || seenIds.has(item.id)) continue;
+        seenIds.add(item.id);
+        merged.push(item);
+      }
+      merged.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+      return merged.length > maxEntries ? merged.slice(merged.length - maxEntries) : merged;
+    },
+
+    scheduleFlush() {
+      if (this.flushTimer) return;
+      this.flushTimer = setTimeout(() => {
+        this.flushTimer = null;
+        if (this.pendingWrites.length === 0) return;
+        const batch = this.pendingWrites.splice(0, this.pendingWrites.length);
+        try {
+          const currentStored = this.readStoredEntries();
+          const merged = this.mergeAndCapEntries(currentStored, batch);
+          this.entriesCache = merged;
+          GM_setValue(this.STORAGE_KEY, merged);
+        } catch (_) {}
+      }, 80);
+    },
+
+    syncToastHidingState() {
+      if (!CONFIG.get('popupLogHideToasts', false)) {
+        document.querySelectorAll('.aid-qol-hidden-native-toast').forEach(el => {
+          el.classList.remove('aid-qol-hidden-native-toast');
+        });
+      }
+    },
+
+    applyToastHiding(el) {
+      if (!CONFIG.get('popupLogHideToasts', false)) return;
+      if (!el || el.nodeType !== Node.ELEMENT_NODE) return;
+      if (el.closest(this.IGNORE_ANCESTOR_SELECTOR)) return;
+      if (el.matches(this.TOAST_ITEM_SELECTOR)) {
+        el.classList.add('aid-qol-hidden-native-toast');
+      }
+    },
+
+    extractVisibleToastText(el) {
+      if (!el || !el.isConnected) return '';
+      if (el.closest(this.IGNORE_ANCESTOR_SELECTOR)) return '';
+      const clone = el.cloneNode(true);
+      clone.querySelectorAll('.sr-only').forEach(n => n.remove());
+      return this.normalizeText(clone.textContent || '');
+    },
+
+    observeNativePopups() {
+      if (this.observer || !document.body) return;
+
+      const handleCandidate = (el) => {
+        if (!el || el.nodeType !== Node.ELEMENT_NODE) return;
+        if (el.closest(this.IGNORE_ANCESTOR_SELECTOR)) return;
+        const target = el.matches(this.TOAST_ITEM_SELECTOR)
+          ? el
+          : el.closest(this.LIVE_REGION_SELECTOR);
+        if (!target || target.closest(this.IGNORE_ANCESTOR_SELECTOR)) return;
+
+        queueMicrotask(() => {
+          if (!target.isConnected) return;
+          const text = this.extractVisibleToastText(target);
+          if (!text || text.length < 3 || /^\d+$/.test(text)) return;
+          this.record({ source: 'aid', category: 'aid', text });
+          this.applyToastHiding(target);
+        });
+      };
+
+      this.observer = new MutationObserver((mutations) => {
+        for (const m of mutations) {
+          if (m.type === 'characterData') {
+            handleCandidate(m.target.parentElement);
+            continue;
+          }
+          for (const node of m.addedNodes) {
+            if (node.nodeType === Node.TEXT_NODE) {
+              handleCandidate(node.parentElement);
+            } else if (node.nodeType === Node.ELEMENT_NODE) {
+              if (node.closest(this.IGNORE_ANCESTOR_SELECTOR)) continue;
+              if (node.matches(this.TOAST_ITEM_SELECTOR) || node.closest(this.LIVE_REGION_SELECTOR)) {
+                handleCandidate(node);
+              }
+              node.querySelectorAll?.(this.TOAST_ITEM_SELECTOR).forEach(handleCandidate);
+            }
+          }
+        }
+      });
+
+      this.observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    },
+
+    buildFloatingPill() {
+      let pill = document.getElementById('aid-qol-log-pill');
+      if (pill && pill.isConnected) return pill;
+
+      pill = document.createElement('button');
+      pill.type = 'button';
+      pill.id = 'aid-qol-log-pill';
+      pill.title = `Open Popup Log (${CONFIG.get('keyTogglePopupLog', 'L')}) — Drag to reposition`;
+      pill.innerHTML = '<span>📋 Log</span><span id="aid-qol-pill-badge"></span>';
+
+      const pos = CONFIG.get('popupLogPillPos', { left: 14, bottom: 14 }) || {};
+      const left = Math.max(8, Math.min(window.innerWidth - 90, Number(pos.left) ?? 14));
+      const bottom = Math.max(8, Math.min(window.innerHeight - 44, Number(pos.bottom) ?? 14));
+      pill.style.left = `${left}px`;
+      pill.style.bottom = `${bottom}px`;
+
+      let dragged = false;
+      pill.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        dragged = false;
+        const rect = pill.getBoundingClientRect();
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const startLeft = rect.left;
+        const startBottom = window.innerHeight - rect.bottom;
+
+        const onMove = (me) => {
+          const dx = me.clientX - startX;
+          const dy = me.clientY - startY;
+          if (!dragged && Math.hypot(dx, dy) > 4) {
+            dragged = true;
+          }
+          if (dragged) {
+            const newLeft = Math.max(8, Math.min(window.innerWidth - rect.width - 8, startLeft + dx));
+            const newBottom = Math.max(8, Math.min(window.innerHeight - rect.height - 8, startBottom - dy));
+            pill.style.left = `${Math.round(newLeft)}px`;
+            pill.style.bottom = `${Math.round(newBottom)}px`;
+          }
+        };
+
+        const onUp = () => {
+          document.removeEventListener('mousemove', onMove);
+          document.removeEventListener('mouseup', onUp);
+          if (dragged) {
+            const r = pill.getBoundingClientRect();
+            CONFIG.set('popupLogPillPos', {
+              left: Math.round(r.left),
+              bottom: Math.round(window.innerHeight - r.bottom)
+            });
+          }
+        };
+
+        document.addEventListener('mousemove', onMove);
+        document.addEventListener('mouseup', onUp);
+      });
+
+      pill.addEventListener('click', (e) => {
+        if (dragged) {
+          dragged = false;
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        this.toggle();
+      });
+
+      document.body.appendChild(pill);
+      this.updateUnreadBadge();
+      return pill;
+    },
+
+    syncFloatingPillState() {
+      const enabled = !!CONFIG.get('popupLogShowFloatingPill', true);
+      const existing = document.getElementById('aid-qol-log-pill');
+      if (!enabled) {
+        if (existing) existing.style.display = 'none';
+        return;
+      }
+      const pill = existing || this.buildFloatingPill();
+      pill.style.display = this.isOpen ? 'none' : 'inline-flex';
+    },
+
+    updateUnreadBadge() {
+      const badge = document.getElementById('aid-qol-log-badge');
+      if (badge) {
+        if (this.unreadCount > 0 && !this.isOpen) {
+          badge.style.display = 'block';
+          badge.classList.toggle('has-count', this.unreadCount > 1);
+          badge.textContent = this.unreadCount > 99 ? '99+' : (this.unreadCount > 1 ? String(this.unreadCount) : '');
+        } else {
+          badge.style.display = 'none';
+          badge.classList.remove('has-count');
+          badge.textContent = '';
+        }
+      }
+
+      const pillBadge = document.getElementById('aid-qol-pill-badge');
+      if (pillBadge) {
+        if (this.unreadCount > 0 && !this.isOpen) {
+          pillBadge.style.display = 'inline-block';
+          pillBadge.textContent = this.unreadCount > 99 ? '99+' : String(this.unreadCount);
+        } else {
+          pillBadge.style.display = 'none';
+          pillBadge.textContent = '';
+        }
+      }
+    },
+
+    getFilteredEntries() {
+      const filter = CONFIG.get('popupLogFilter', 'popups');
+      const query = this.searchQuery.trim().toLowerCase();
+      return this.entriesCache.filter(entry => {
+        if (filter === 'popups' && entry.category !== 'aid' && entry.category !== 'qol') return false;
+        if (filter === 'aid' && entry.category !== 'aid') return false;
+        if (filter === 'qol' && entry.category !== 'qol') return false;
+        if (filter === 'error' && entry.category !== 'error') return false;
+        if (query && !entry.text.toLowerCase().includes(query) && !entry.source.toLowerCase().includes(query)) return false;
+        return true;
+      });
+    },
+
+    formatTime(ts) {
+      try {
+        return new Date(ts).toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      } catch (_) {
+        return '--:--:--';
+      }
+    },
+
+    renderEntries() {
+      const list = document.getElementById('aid-qol-log-list');
+      const countEl = document.getElementById('aid-qol-log-count');
+      if (!list) return;
+
+      const filtered = this.getFilteredEntries();
+      if (countEl) {
+        countEl.textContent = `${filtered.length}/${this.entriesCache.length}`;
+      }
+
+      list.innerHTML = '';
+      if (filtered.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'aid-qol-log-empty';
+        empty.textContent = this.entriesCache.length === 0
+          ? 'No popup messages captured yet. Popups from AI Dungeon and AID-QoL will appear here across tabs.'
+          : 'No entries match the current filter/search.';
+        list.appendChild(empty);
+        return;
+      }
+
+      const frag = document.createDocumentFragment();
+      const currentHost = window.location.hostname || '';
+      for (const entry of filtered) {
+        const row = document.createElement('div');
+        row.className = 'aid-qol-log-row';
+
+        const meta = document.createElement('div');
+        meta.className = 'aid-qol-log-row-meta';
+
+        const tag = document.createElement('span');
+        tag.className = `aid-qol-log-tag tag-${entry.category}`;
+        tag.textContent = entry.source === 'aid' ? 'AID' : (entry.source === 'qol' ? 'QoL' : entry.source.toUpperCase());
+
+        const time = document.createElement('span');
+        time.textContent = this.formatTime(entry.ts);
+
+        meta.appendChild(tag);
+        meta.appendChild(time);
+        if (entry.host && entry.host !== currentHost) {
+          const hostSpan = document.createElement('span');
+          hostSpan.textContent = `· ${entry.host.replace('.aidungeon.com', '')}`;
+          meta.appendChild(hostSpan);
+        }
+
+        const msg = document.createElement('div');
+        msg.className = 'aid-qol-log-row-text';
+        msg.textContent = entry.text;
+
+        row.appendChild(meta);
+        row.appendChild(msg);
+        frag.appendChild(row);
+      }
+      list.appendChild(frag);
+
+      if (this.autoScroll) {
+        list.scrollTop = list.scrollHeight;
+      }
+    },
+
+    buildWindow() {
+      if (this.containerEl && this.containerEl.isConnected) return this.containerEl;
+
+      const win = document.createElement('div');
+      win.id = 'aid-qol-popup-log-window';
+
+      const saved = CONFIG.get('popupLogWindowState', { left: null, top: null, width: 420, height: 340 }) || {};
+      const width = Math.max(300, Math.min(window.innerWidth - 20, Number(saved.width) || 420));
+      const height = Math.max(220, Math.min(window.innerHeight - 20, Number(saved.height) || 340));
+      const left = saved.left !== null && saved.left !== undefined
+        ? Math.max(8, Math.min(window.innerWidth - width - 8, Number(saved.left)))
+        : Math.max(8, window.innerWidth - width - 20);
+      const top = saved.top !== null && saved.top !== undefined
+        ? Math.max(8, Math.min(window.innerHeight - 48, Number(saved.top)))
+        : Math.max(8, window.innerHeight - height - 20);
+
+      win.style.left = `${left}px`;
+      win.style.top = `${top}px`;
+      win.style.width = `${width}px`;
+      win.style.height = `${height}px`;
+
+      const activeFilter = CONFIG.get('popupLogFilter', 'popups');
+      win.innerHTML = `
+        <div class="aid-qol-log-header" id="aid-qol-log-drag-handle">
+          <div class="aid-qol-log-title">
+            <span>📋</span>
+            <span>Popup Log</span>
+            <span class="aid-qol-log-count" id="aid-qol-log-count">0/0</span>
+          </div>
+          <div class="aid-qol-log-actions">
+            <button type="button" class="aid-qol-log-icon-btn ${this.autoScroll ? 'active' : ''}" id="aid-qol-log-autoscroll" title="Toggle auto-scroll to newest">Auto</button>
+            <button type="button" class="aid-qol-log-icon-btn" id="aid-qol-log-copy" title="Copy visible entries">Copy</button>
+            <button type="button" class="aid-qol-log-icon-btn" id="aid-qol-log-clear" title="Clear shared popup log">Clear</button>
+            <button type="button" class="aid-qol-log-icon-btn" id="aid-qol-log-close" title="Close">✕</button>
+          </div>
+        </div>
+        <div class="aid-qol-log-toolbar">
+          <div class="aid-qol-log-filters">
+            <button type="button" class="aid-qol-log-filter-btn ${activeFilter === 'popups' ? 'active' : ''}" data-filter="popups">Popups</button>
+            <button type="button" class="aid-qol-log-filter-btn ${activeFilter === 'all' ? 'active' : ''}" data-filter="all">All</button>
+            <button type="button" class="aid-qol-log-filter-btn ${activeFilter === 'aid' ? 'active' : ''}" data-filter="aid">AID</button>
+            <button type="button" class="aid-qol-log-filter-btn ${activeFilter === 'qol' ? 'active' : ''}" data-filter="qol">QoL</button>
+            <button type="button" class="aid-qol-log-filter-btn ${activeFilter === 'error' ? 'active' : ''}" data-filter="error">Errors</button>
+          </div>
+          <input type="text" class="aid-qol-log-search" id="aid-qol-log-search" placeholder="Filter text..." value="">
+        </div>
+        <div class="aid-qol-log-list" id="aid-qol-log-list"></div>
+        <div class="aid-qol-log-footer">
+          <label><input type="checkbox" id="aid-qol-log-hide-toasts"> Hide toast popups</label>
+          <label><input type="checkbox" id="aid-qol-log-auto-open"> Auto-open on load</label>
+        </div>
+        <div class="aid-qol-log-resizer" id="aid-qol-log-resizer" title="Drag to resize"></div>
+      `;
+
+      document.body.appendChild(win);
+      this.containerEl = win;
+      this.bindWindowEvents(win);
+      return win;
+    },
+
+    saveWindowGeometry(win) {
+      if (!win) return;
+      const rect = win.getBoundingClientRect();
+      CONFIG.set('popupLogWindowState', {
+        left: Math.round(rect.left),
+        top: Math.round(rect.top),
+        width: Math.round(rect.width),
+        height: Math.round(rect.height)
+      });
+    },
+
+    bindWindowEvents(win) {
+      const header = win.querySelector('#aid-qol-log-drag-handle');
+      const resizer = win.querySelector('#aid-qol-log-resizer');
+      const list = win.querySelector('#aid-qol-log-list');
+      const autoBtn = win.querySelector('#aid-qol-log-autoscroll');
+      const hideCb = win.querySelector('#aid-qol-log-hide-toasts');
+      const autoOpenCb = win.querySelector('#aid-qol-log-auto-open');
+
+      if (hideCb) {
+        hideCb.checked = !!CONFIG.get('popupLogHideToasts', false);
+        hideCb.addEventListener('change', () => {
+          CONFIG.set('popupLogHideToasts', hideCb.checked);
+          this.syncToastHidingState();
+        });
+      }
+      if (autoOpenCb) {
+        autoOpenCb.checked = !!CONFIG.get('popupLogAutoOpen', false);
+        autoOpenCb.addEventListener('change', () => {
+          CONFIG.set('popupLogAutoOpen', autoOpenCb.checked);
+        });
+      }
+
+      win.querySelector('#aid-qol-log-close')?.addEventListener('click', () => this.close());
+      win.querySelector('#aid-qol-log-clear')?.addEventListener('click', () => this.clear());
+      win.querySelector('#aid-qol-log-copy')?.addEventListener('click', () => this.copyVisible());
+
+      autoBtn?.addEventListener('click', () => {
+        this.autoScroll = !this.autoScroll;
+        autoBtn.classList.toggle('active', this.autoScroll);
+        if (this.autoScroll && list) list.scrollTop = list.scrollHeight;
+      });
+
+      list?.addEventListener('scroll', () => {
+        const atBottom = (list.scrollTop + list.clientHeight) >= (list.scrollHeight - 24);
+        if (this.autoScroll !== atBottom) {
+          this.autoScroll = atBottom;
+          autoBtn?.classList.toggle('active', this.autoScroll);
+        }
+      }, { passive: true });
+
+      win.querySelectorAll('.aid-qol-log-filter-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const next = btn.dataset.filter || 'popups';
+          CONFIG.set('popupLogFilter', next);
+          win.querySelectorAll('.aid-qol-log-filter-btn').forEach(b => b.classList.toggle('active', b === btn));
+          this.renderEntries();
+        });
+      });
+
+      win.querySelector('#aid-qol-log-search')?.addEventListener('input', (e) => {
+        this.searchQuery = e.target.value || '';
+        this.renderEntries();
+      });
+
+      // Dragging
+      header?.addEventListener('mousedown', (e) => {
+        if (e.button !== 0 || e.target.closest('button')) return;
+        e.preventDefault();
+        const rect = win.getBoundingClientRect();
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const onMove = (me) => {
+          const newLeft = Math.max(0, Math.min(window.innerWidth - 80, rect.left + (me.clientX - startX)));
+          const newTop = Math.max(0, Math.min(window.innerHeight - 40, rect.top + (me.clientY - startY)));
+          win.style.left = `${newLeft}px`;
+          win.style.top = `${newTop}px`;
+        };
+        const onUp = () => {
+          document.removeEventListener('mousemove', onMove);
+          document.removeEventListener('mouseup', onUp);
+          this.saveWindowGeometry(win);
+        };
+        document.addEventListener('mousemove', onMove);
+        document.addEventListener('mouseup', onUp);
+      });
+
+      // Resizing
+      resizer?.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const rect = win.getBoundingClientRect();
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const onMove = (me) => {
+          const newW = Math.max(300, Math.min(window.innerWidth - rect.left - 8, rect.width + (me.clientX - startX)));
+          const newH = Math.max(220, Math.min(window.innerHeight - rect.top - 8, rect.height + (me.clientY - startY)));
+          win.style.width = `${newW}px`;
+          win.style.height = `${newH}px`;
+        };
+        const onUp = () => {
+          document.removeEventListener('mousemove', onMove);
+          document.removeEventListener('mouseup', onUp);
+          this.saveWindowGeometry(win);
+        };
+        document.addEventListener('mousemove', onMove);
+        document.addEventListener('mouseup', onUp);
+      });
+    },
+
+    open() {
+      const win = this.buildWindow();
+      this.entriesCache = this.readStoredEntries();
+      const hideCb = win.querySelector('#aid-qol-log-hide-toasts');
+      const autoOpenCb = win.querySelector('#aid-qol-log-auto-open');
+      if (hideCb) hideCb.checked = !!CONFIG.get('popupLogHideToasts', false);
+      if (autoOpenCb) autoOpenCb.checked = !!CONFIG.get('popupLogAutoOpen', false);
+      win.style.display = 'flex';
+      this.isOpen = true;
+      this.unreadCount = 0;
+      this.updateUnreadBadge();
+      this.syncFloatingPillState();
+      this.renderEntries();
+    },
+
+    close() {
+      if (this.containerEl) {
+        this.containerEl.style.display = 'none';
+      }
+      this.isOpen = false;
+      this.syncFloatingPillState();
+    },
+
+    toggle() {
+      if (this.isOpen) {
+        this.close();
+      } else {
+        this.open();
+      }
+    },
+
+    clear() {
+      this.pendingWrites = [];
+      this.entriesCache = [];
+      this.unreadCount = 0;
+      this.updateUnreadBadge();
+      try {
+        GM_setValue(this.STORAGE_KEY, []);
+      } catch (_) {}
+      this.renderEntries();
+    },
+
+    async copyVisible() {
+      const filtered = this.getFilteredEntries();
+      const text = filtered.map(e => `[${this.formatTime(e.ts)}] [${e.source.toUpperCase()}] ${e.text}`).join('\n');
+      if (!text) return;
+      try {
+        if (typeof GM_setClipboard === 'function') {
+          GM_setClipboard(text, 'text');
+        } else if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(text);
+        }
+        const copyBtn = document.getElementById('aid-qol-log-copy');
+        if (copyBtn) {
+          const orig = copyBtn.textContent;
+          copyBtn.textContent = 'Copied!';
+          setTimeout(() => { copyBtn.textContent = orig; }, 1200);
+        }
+      } catch (_) {}
+    }
+  };
+
+  // =========================================================================
   // Module Manager (Bootstrap)
   // =========================================================================
   const modules = [
@@ -7026,6 +8109,7 @@
     TextareaResizeModule,
     ThemeManagerModule,
     ConfigUIModule,
+    PopupLogModule,
     DevBridgeModule,
     CreditIndicatorModule,
   ];

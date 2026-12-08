@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://raw.githubusercontent.com/viosca/AID-QoL-Tool/main/AID-QoL-Tool.user.js"><img src="https://img.shields.io/badge/Install_Userscript-Tampermonkey-4f46e5?style=for-the-badge&logo=tampermonkey&logoColor=white" alt="Install Userscript" /></a>
   <a href="LICENSE.md"><img src="https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge" alt="License: MIT" /></a>
-  <img src="https://img.shields.io/badge/Version-v3.8.9-orange.svg?style=for-the-badge" alt="Version: v3.8.9" />
+  <img src="https://img.shields.io/badge/Version-v3.9.0-orange.svg?style=for-the-badge" alt="Version: v3.9.0" />
   <img src="https://img.shields.io/badge/Platform-AI_Dungeon-red.svg?style=for-the-badge" alt="Platform: AI Dungeon" />
 </p>
 
