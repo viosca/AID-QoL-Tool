@@ -1,5 +1,7 @@
 # AID-QoL-Tool — Greasy Fork Additional Info
 
+![AID-QoL-Tool Hero Banner](https://raw.githubusercontent.com/viosca/AID-QoL-Tool/main/assets/hero-banner.jpg)
+
 Modular Quality-of-Life suite for **AI Dungeon**, rewritten from the ground up for AID's updated **React 19 / Next.js 16 / Tamagui v2** architecture.
 
 ### Key Features
