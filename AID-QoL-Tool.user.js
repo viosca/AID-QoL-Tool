@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         AID-QoL-Tool
-// @version      3.9.1
+// @version      3.9.2
 // @description  Modular Quality-of-Life enhancements for AI Dungeon (Auto-quoting, Hotkeys, Action Toggle, Story Card, Context & Script Modals, Game Menu Resizing, Theme & Typography Manager, Credit Flame Indicator, Antigravity Dev Bridge).
 // @author       viosca
 // @match        https://aidungeon.com/*
@@ -27,7 +27,7 @@
 (function () {
   'use strict';
 
-  const SCRIPT_VERSION = '3.9.1';
+  const SCRIPT_VERSION = '3.9.2';
 
   // =========================================================================
   // Configuration & State
@@ -436,6 +436,15 @@
       }
 
       const rect = targetEl.getBoundingClientRect();
+      const cs = getComputedStyle(targetEl);
+      const parsedMinW = parseFloat(cs.minWidth);
+      const parsedMinH = parseFloat(cs.minHeight);
+      const parsedMaxW = parseFloat(cs.maxWidth);
+      const parsedMaxH = parseFloat(cs.maxHeight);
+      const effMinW = Number.isFinite(parsedMinW) && parsedMinW > 0 ? Math.max(minW, Math.ceil(parsedMinW)) : minW;
+      const effMinH = Number.isFinite(parsedMinH) && parsedMinH > 0 ? Math.max(minH, Math.ceil(parsedMinH)) : minH;
+      const cssMaxW = Number.isFinite(parsedMaxW) && parsedMaxW > 0 ? Math.floor(parsedMaxW) : Infinity;
+      const cssMaxH = Number.isFinite(parsedMaxH) && parsedMaxH > 0 ? Math.floor(parsedMaxH) : Infinity;
       const startX = e.clientX;
       const startY = e.clientY;
       const startLeft = rect.left;
@@ -481,17 +490,17 @@
         let newH = startHeight;
 
         if (dir.includes('e')) {
-          newW = Math.max(minW, Math.min(maxW - startLeft, Math.round(startWidth + dx)));
+          newW = Math.max(effMinW, Math.min(maxW - startLeft, cssMaxW, Math.round(startWidth + dx)));
         } else if (dir.includes('w')) {
-          newLeft = Math.max(8, Math.min(startRight - minW, Math.round(startLeft + dx)));
-          newW = Math.max(minW, Math.round(startRight - newLeft));
+          newLeft = Math.max(8, startRight - cssMaxW, Math.min(startRight - effMinW, Math.round(startLeft + dx)));
+          newW = Math.max(effMinW, Math.round(startRight - newLeft));
         }
 
         if (dir.includes('s')) {
-          newH = Math.max(minH, Math.min(maxH - startTop, Math.round(startHeight + dy)));
+          newH = Math.max(effMinH, Math.min(maxH - startTop, cssMaxH, Math.round(startHeight + dy)));
         } else if (dir.includes('n')) {
-          newTop = Math.max(8, Math.min(startBottom - minH, Math.round(startTop + dy)));
-          newH = Math.max(minH, Math.round(startBottom - newTop));
+          newTop = Math.max(8, startBottom - cssMaxH, Math.min(startBottom - effMinH, Math.round(startTop + dy)));
+          newH = Math.max(effMinH, Math.round(startBottom - newTop));
         }
 
         if (dir.includes('w')) setDim('left', `${newLeft}px`);
@@ -507,6 +516,7 @@
       const onMouseUp = () => {
         document.removeEventListener('mousemove', onMouseMove);
         document.removeEventListener('mouseup', onMouseUp);
+        window.removeEventListener('blur', onMouseUp);
 
         if (isDragging) {
           isDragging = false;
@@ -530,6 +540,7 @@
 
       document.addEventListener('mousemove', onMouseMove);
       document.addEventListener('mouseup', onMouseUp);
+      window.addEventListener('blur', onMouseUp);
     };
 
     const ensureHandles = () => {
@@ -537,7 +548,7 @@
       for (const { dir, cursor } of RESIZE_DIRS) {
         let handle = targetEl.querySelector(`:scope > .aid-qol-resize-handle[data-aid-resize-dir="${dir}"]`);
         if (!handle) {
-          handle = document.createElement('div');
+          handle = document.createElement('span');
           handle.className = `aid-qol-resize-handle aid-qol-resize-${dir}`;
           handle.dataset.aidResizeDir = dir;
           if (dir === 'se') handle.title = 'Drag any edge or corner to resize';
@@ -1724,8 +1735,13 @@
           transition: none !important;
         }
 
-        /* Script modal content flexibility & inner scrolling */
-        .aid-qol-script-modal > div {
+        /* Script modal flex column & content flexibility / inner scrolling */
+        .aid-qol-script-modal {
+          display: flex !important;
+          flex-direction: column !important;
+        }
+
+        .aid-qol-script-modal > div:not(.aid-qol-resize-handle) {
           max-width: none !important;
           min-width: 0 !important;
           width: 100% !important;
@@ -2080,6 +2096,7 @@
 
         /* Flush-inside 8-way resize handles (4 edges + 4 corners) */
         .aid-qol-resize-handle {
+          display: block !important;
           position: absolute !important;
           z-index: 100000 !important;
           pointer-events: auto !important;
@@ -2093,6 +2110,7 @@
           top: 0px !important;
           left: 10px !important;
           right: 10px !important;
+          width: auto !important;
           height: 5px !important;
           cursor: ns-resize !important;
         }
@@ -2100,6 +2118,7 @@
           bottom: 0px !important;
           left: 10px !important;
           right: 14px !important;
+          width: auto !important;
           height: 5px !important;
           cursor: ns-resize !important;
         }
@@ -2108,6 +2127,7 @@
           top: 10px !important;
           bottom: 10px !important;
           width: 5px !important;
+          height: auto !important;
           cursor: ew-resize !important;
         }
         .aid-qol-resize-e {
@@ -2115,6 +2135,7 @@
           top: 10px !important;
           bottom: 14px !important;
           width: 5px !important;
+          height: auto !important;
           cursor: ew-resize !important;
         }
         .aid-qol-resize-nw {
@@ -2838,7 +2859,7 @@
       // 5. Attach 8-way edge & corner resize handles to outer dialog
       const ensureResizer = attachResizeHandles(modal, {
         minWidth: 320,
-        minHeight: 160,
+        minHeight: 200,
         useImportant: true,
         onResizeStart: (el) => {
           el.classList.remove('aid-qol-modal-maximized');
@@ -3036,7 +3057,7 @@
       // 5. Attach 8-way edge & corner resize handles to outer dialog
       const ensureResizer = attachResizeHandles(modal, {
         minWidth: 320,
-        minHeight: 160,
+        minHeight: 200,
         useImportant: true,
         onResizeStart: (el) => {
           el.classList.remove('aid-qol-modal-maximized');
@@ -3072,6 +3093,30 @@
         });
       };
 
+      // 6. Locate the visible header row to use as the drag handle
+      const tryAttachHeader = (retries = 6) => {
+        if (!modal.isConnected) return;
+        const header = this.findModalHeader(modal);
+        if (header) {
+          if (!header.classList.contains('aid-qol-modal-handle')) {
+            header.classList.add('aid-qol-modal-handle');
+            Logger.log('Attached drag handle to Script modal header:', header);
+          }
+          this.bindDragEvents(modal, header);
+          if (!header.dataset.aidQolDblClickBound) {
+            header.dataset.aidQolDblClickBound = 'true';
+            header.addEventListener('dblclick', (e) => {
+              if (this.isInteractiveElement(e.target)) return;
+              this.toggleMaximize(modal);
+            });
+          }
+        } else if (retries > 0) {
+          requestAnimationFrame(() => tryAttachHeader(retries - 1));
+        } else {
+          Logger.warn('Visible header not found for Script modal:', modal);
+        }
+      };
+
       resizerObserver = new MutationObserver(() => {
         if (isMutating) return;
         if (!modal.isConnected) {
@@ -3092,6 +3137,9 @@
           if (modal.querySelectorAll(':scope > .aid-qol-resize-handle').length < RESIZE_DIRS.length) {
             ensureResizer();
           }
+          if (!modal.querySelector('.aid-qol-modal-handle')) {
+            tryAttachHeader(2);
+          }
         } finally {
           resizerObserver.takeRecords();
           isMutating = false;
@@ -3109,25 +3157,6 @@
         }
       });
       monacoSubtreeObserver.observe(modal, { childList: true, subtree: true });
-
-      // 6. Locate the visible header row to use as the drag handle
-      const tryAttachHeader = (retries = 6) => {
-        if (!modal.isConnected) return;
-        const header = this.findModalHeader(modal);
-        if (header) {
-          header.classList.add('aid-qol-modal-handle');
-          Logger.log('Attached drag handle to Script modal header:', header);
-          this.bindDragEvents(modal, header);
-          header.addEventListener('dblclick', (e) => {
-            if (this.isInteractiveElement(e.target)) return;
-            this.toggleMaximize(modal);
-          });
-        } else if (retries > 0) {
-          requestAnimationFrame(() => tryAttachHeader(retries - 1));
-        } else {
-          Logger.warn('Visible header not found for Script modal:', modal);
-        }
-      };
 
       tryAttachHeader();
     },
@@ -3152,7 +3181,7 @@
       const headings = modal.querySelectorAll('h2, h3, h4, [data-slot="platform-dialog-title"], [data-slot="aid-dialog-title"]');
       for (const h of headings) {
         if (!h.classList.contains('sr-only')) {
-          const parentRow = h.parentElement;
+          const parentRow = h.closest('[data-slot="platform-dialog-header"], [data-slot="aid-dialog-header"]') || h.parentElement;
           if (parentRow && parentRow !== modal) {
             return parentRow;
           }
@@ -3262,6 +3291,9 @@
      * @param {HTMLElement} header
      */
     bindDragEvents(modal, header) {
+      if (!header || header.dataset.aidQolDragBound) return;
+      header.dataset.aidQolDragBound = 'true';
+
       const onMouseDown = (e) => {
         // Left click only
         if (e.button !== 0) return;
@@ -3311,10 +3343,12 @@
         const onMouseUp = () => {
           document.removeEventListener('mousemove', onMouseMove);
           document.removeEventListener('mouseup', onMouseUp);
+          window.removeEventListener('blur', onMouseUp);
         };
 
         document.addEventListener('mousemove', onMouseMove);
         document.addEventListener('mouseup', onMouseUp);
+        window.addEventListener('blur', onMouseUp);
       };
 
       header.addEventListener('mousedown', onMouseDown);

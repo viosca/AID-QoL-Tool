@@ -2,6 +2,13 @@
 
 All notable changes to **AID-QoL-Tool** are documented in this file.
 
+## [3.9.2] — 2026-12-08
+### Fixed
+- **Script Selection & Modal Resize/Drag Reliability:**
+  - Excluded resize handles from `.aid-qol-script-modal > div` full-width layout overrides and switched `attachResizeHandles()` handles to `<span>` elements with explicit `display: block` / `width: auto` / `height: auto` rules so handles cannot stretch across modal headers or interiors.
+  - Enabled flex column layout on `.aid-qol-script-modal`, improved Script modal header detection (`[data-slot="platform-dialog-header"]` / `[data-slot="aid-dialog-header"]`) with React re-render re-attachment, and deduplicated drag listener binding.
+  - Aligned JS `minHeight` (`200px`) with modal CSS rules, clamped `attachResizeHandles()` against computed `minWidth`/`minHeight`/`maxWidth`/`maxHeight` bounds, and added `window` `blur` cleanup for both resize and header drag.
+
 ## [3.9.1] — 2026-12-08
 ### Added
 - **8-Way Modal Resizing (All 4 Corners + All 4 Edges):**
