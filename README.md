@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://raw.githubusercontent.com/viosca/AID-QoL-Tool/main/AID-QoL-Tool.user.js"><img src="https://img.shields.io/badge/Install_Userscript-Tampermonkey-4f46e5?style=for-the-badge&logo=tampermonkey&logoColor=white" alt="Install Userscript" /></a>
   <a href="LICENSE.md"><img src="https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge" alt="License: MIT" /></a>
-  <img src="https://img.shields.io/badge/Version-v3.9.1-orange.svg?style=for-the-badge" alt="Version: v3.9.1" />
+  <img src="https://img.shields.io/badge/Version-v3.9.3-orange.svg?style=for-the-badge" alt="Version: v3.9.3" />
   <img src="https://img.shields.io/badge/Platform-AI_Dungeon-red.svg?style=for-the-badge" alt="Platform: AI Dungeon" />
 </p>
 
@@ -60,7 +60,7 @@ Configurable shortcuts for story flow and UI navigation without touching the mou
 *All hotkeys and modifier keys (Alt, Ctrl, Shift) can be customized to any key you prefer in the Settings Dialog.*
 
 ### 3. Action Visibility Toggle (`A+` / `A-`)
-* **Header Bar Integration**: Adds native-styled `A+` / `A-`, `🛠️` (Settings), and `📋` (Popup Log) buttons cleanly into the navigation toolbar next to Undo/Redo without duplicating Redo controls.
+* **Header Bar Integration**: Adds native-styled `A+` / `A-`, `🛠️` (Settings), `📋` (Popup Log), and optional `>_` (Schemanix Terminal) buttons cleanly into the gameplay navigation toolbar without duplicating Redo controls, plus `🛠️`, `📋`, and optional `>_` before **Play** on non-gameplay screens.
 * **Dynamic Theme Color Sync**: Cloned directly from native toolbar elements to match AI Dungeon's squircle shape, sizing, and spacing. Dynamically inherits colors from active game themes (Default, Atlantis, Cyber, S'mores, Orcish, etc.).
 * **Preserves Story Paragraph Spacing**: Collapsing actions doesn't abruptly smash paragraphs together; actions collapse to an invisible `1.5em` blank line spacer, preserving natural book-like paragraph breaks.
 * **Toggle Shortcut**: Press `Alt+Ctrl+U` to toggle action visibility anytime without using the mouse.

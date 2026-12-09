@@ -11,11 +11,12 @@ Modular Quality-of-Life suite for **AI Dungeon**, rewritten from the ground up f
 * **Theme & Typography Manager:** Live-preview presets (including **OLED Pure Black**), custom story column width, font size/weight, line height, and UI/card density controls.
 * **Auto-Quote `"Do"` Mode & Hotkeys:** Clean WYSIWYG quoting (`Ctrl+U` toggle) plus customizable keyboard shortcuts (`Alt+Ctrl+<key>`) for turns, modes, menus, and navigation.
 * **Resizable Sidebar & Textareas:** Drag-resizable right-hand Game Menu splitter and vertically resizable non-story textareas.
-* **Companion Bridges:** Optional hooks for **Schemanix Terminal** (`__AID_QOL_BRIDGE__`) and local dev token sync.
+* **Companion Bridges:** Optional hooks for **Schemanix Terminal** (`__AID_QOL_BRIDGE__`, plus an automatic `>_` top-bar toggle button when installed) and local dev token sync.
 
 ### Usage
-* **Open Settings:** Click **`🛠️`** in the top bar or press **`Alt+Ctrl+,`** (or via Tampermonkey menu).
+* **Open Settings:** Click **`🛠️`** in the top bar (gameplay & Home/Discover), press **`Alt+Ctrl+,`**, or use the Tampermonkey menu.
 * **Open Popup Log:** Click **`📋`** in the top bar, **`📋 Log`** at bottom-left, or press **`Alt+Ctrl+L`**.
+* **Toggle Schemanix Terminal (if installed):** Click **`>_`** in the top bar or press **`Alt+Ctrl+\``**.
 
 ### Links
 * **Source & Docs:** https://github.com/viosca/AID-QoL-Tool
