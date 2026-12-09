@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         AID-QoL-Tool
-// @version      3.9.0
+// @version      3.9.1
 // @description  Modular Quality-of-Life enhancements for AI Dungeon (Auto-quoting, Hotkeys, Action Toggle, Story Card, Context & Script Modals, Game Menu Resizing, Theme & Typography Manager, Credit Flame Indicator, Antigravity Dev Bridge).
 // @author       viosca
 // @match        https://aidungeon.com/*
@@ -27,7 +27,7 @@
 (function () {
   'use strict';
 
-  const SCRIPT_VERSION = '3.9.0';
+  const SCRIPT_VERSION = '3.9.1';
 
   // =========================================================================
   // Configuration & State
@@ -379,6 +379,176 @@
         await new Promise(resolve => setTimeout(resolve, delayMs));
       }
     }
+  }
+
+  const RESIZE_DIRS = [
+    { dir: 'n',  cursor: 'ns-resize' },
+    { dir: 's',  cursor: 'ns-resize' },
+    { dir: 'e',  cursor: 'ew-resize' },
+    { dir: 'w',  cursor: 'ew-resize' },
+    { dir: 'nw', cursor: 'nwse-resize' },
+    { dir: 'ne', cursor: 'nesw-resize' },
+    { dir: 'sw', cursor: 'nesw-resize' },
+    { dir: 'se', cursor: 'nwse-resize' }
+  ];
+
+  /**
+   * Attaches 8-way resize handles (4 edges + 4 corners) to a positioned modal/window.
+   * Returns an idempotent ensureHandles() function for MutationObserver re-syncing.
+   *
+   * @param {HTMLElement} targetEl
+   * @param {Object} [options]
+   * @returns {function(): void}
+   */
+  function attachResizeHandles(targetEl, options = {}) {
+    if (!targetEl) return () => {};
+
+    const minW = options.minWidth || 320;
+    const minH = options.minHeight || 160;
+    const useImportant = options.useImportant !== false;
+
+    const setDim = (prop, val) => {
+      if (useImportant) {
+        targetEl.style.setProperty(prop, val, 'important');
+      } else {
+        targetEl.style[prop] = val;
+      }
+    };
+
+    const getOverlay = () => {
+      let overlay = document.getElementById('aid-qol-modal-resize-overlay');
+      if (!overlay) {
+        overlay = document.createElement('div');
+        overlay.id = 'aid-qol-modal-resize-overlay';
+        overlay.style.cssText = 'position:fixed;inset:0;z-index:2000000;user-select:none;display:none;';
+        document.body.appendChild(overlay);
+      }
+      return overlay;
+    };
+
+    const startResize = (e, dir, cursor, handle) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (typeof options.onResizeStart === 'function') {
+        options.onResizeStart(targetEl, dir);
+      }
+
+      const rect = targetEl.getBoundingClientRect();
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const startLeft = rect.left;
+      const startTop = rect.top;
+      const startWidth = rect.width;
+      const startHeight = rect.height;
+      const startRight = rect.right;
+      const startBottom = rect.bottom;
+      let isDragging = false;
+      const dragOverlay = getOverlay();
+
+      const onMouseMove = (moveEvent) => {
+        const dx = moveEvent.clientX - startX;
+        const dy = moveEvent.clientY - startY;
+
+        if (!isDragging && (Math.abs(dx) > 2 || Math.abs(dy) > 2)) {
+          isDragging = true;
+          handle.classList.add('resizing');
+          targetEl.classList.add('aid-qol-resizing');
+          document.body.style.cursor = cursor;
+          document.body.style.userSelect = 'none';
+          dragOverlay.style.cursor = cursor;
+          dragOverlay.style.display = 'block';
+
+          // Normalize positioning anchors before mutating dimensions
+          setDim('position', 'fixed');
+          setDim('left', `${Math.round(startLeft)}px`);
+          setDim('top', `${Math.round(startTop)}px`);
+          setDim('right', 'auto');
+          setDim('bottom', 'auto');
+          setDim('margin', '0px');
+          setDim('transform', 'none');
+        }
+
+        if (!isDragging) return;
+
+        const maxW = typeof options.maxWidth === 'function' ? options.maxWidth() : (options.maxWidth || (window.innerWidth - 16));
+        const maxH = typeof options.maxHeight === 'function' ? options.maxHeight() : (options.maxHeight || (window.innerHeight - 16));
+
+        let newLeft = startLeft;
+        let newTop = startTop;
+        let newW = startWidth;
+        let newH = startHeight;
+
+        if (dir.includes('e')) {
+          newW = Math.max(minW, Math.min(maxW - startLeft, Math.round(startWidth + dx)));
+        } else if (dir.includes('w')) {
+          newLeft = Math.max(8, Math.min(startRight - minW, Math.round(startLeft + dx)));
+          newW = Math.max(minW, Math.round(startRight - newLeft));
+        }
+
+        if (dir.includes('s')) {
+          newH = Math.max(minH, Math.min(maxH - startTop, Math.round(startHeight + dy)));
+        } else if (dir.includes('n')) {
+          newTop = Math.max(8, Math.min(startBottom - minH, Math.round(startTop + dy)));
+          newH = Math.max(minH, Math.round(startBottom - newTop));
+        }
+
+        if (dir.includes('w')) setDim('left', `${newLeft}px`);
+        if (dir.includes('n')) setDim('top', `${newTop}px`);
+        if (dir.includes('e') || dir.includes('w')) setDim('width', `${newW}px`);
+        if (dir.includes('n') || dir.includes('s')) setDim('height', `${newH}px`);
+
+        if (typeof options.onResizeMove === 'function') {
+          options.onResizeMove(targetEl, { left: newLeft, top: newTop, width: newW, height: newH });
+        }
+      };
+
+      const onMouseUp = () => {
+        document.removeEventListener('mousemove', onMouseMove);
+        document.removeEventListener('mouseup', onMouseUp);
+
+        if (isDragging) {
+          isDragging = false;
+          dragOverlay.style.display = 'none';
+          handle.classList.remove('resizing');
+          targetEl.classList.remove('aid-qol-resizing');
+          document.body.style.cursor = '';
+          document.body.style.userSelect = '';
+
+          if (typeof options.onResizeEnd === 'function') {
+            const finalRect = targetEl.getBoundingClientRect();
+            options.onResizeEnd(targetEl, {
+              left: Math.round(finalRect.left),
+              top: Math.round(finalRect.top),
+              width: Math.round(finalRect.width),
+              height: Math.round(finalRect.height)
+            });
+          }
+        }
+      };
+
+      document.addEventListener('mousemove', onMouseMove);
+      document.addEventListener('mouseup', onMouseUp);
+    };
+
+    const ensureHandles = () => {
+      if (!targetEl.isConnected) return;
+      for (const { dir, cursor } of RESIZE_DIRS) {
+        let handle = targetEl.querySelector(`:scope > .aid-qol-resize-handle[data-aid-resize-dir="${dir}"]`);
+        if (!handle) {
+          handle = document.createElement('div');
+          handle.className = `aid-qol-resize-handle aid-qol-resize-${dir}`;
+          handle.dataset.aidResizeDir = dir;
+          if (dir === 'se') handle.title = 'Drag any edge or corner to resize';
+          handle.addEventListener('mousedown', (e) => startResize(e, dir, cursor, handle));
+          targetEl.appendChild(handle);
+        }
+      }
+    };
+
+    ensureHandles();
+    return ensureHandles;
   }
 
   // =========================================================================
@@ -1414,7 +1584,7 @@
         }
 
         /* 
-         * Resizable Story Card modal styling (native resize & zero-blink positioning).
+         * Resizable Story Card modal styling (8-way edge & corner resize + zero-blink positioning).
          * Explicit right: auto !important and bottom: auto !important prevents Tailwind's
          * inset-0 and w-full from stretching the modal across the entire viewport!
          */
@@ -1423,8 +1593,10 @@
         [role="dialog"]:has(#scTitleLabel),
         [role="dialog"]:has(#scEntryLabel),
         .aid-qol-story-card-modal {
-          resize: both !important;
-          overflow: auto !important;
+          resize: none !important;
+          overflow: hidden !important;
+          display: flex !important;
+          flex-direction: column !important;
           right: auto !important;
           bottom: auto !important;
           margin: 0px !important;
@@ -1432,7 +1604,7 @@
           min-height: 200px !important;
           max-width: 98vw !important;
           max-height: 96vh !important;
-          border-bottom-right-radius: 0px !important;
+          border-radius: 4px !important;
           box-sizing: border-box !important;
           transform: none !important;
           transition: none !important;
@@ -1444,6 +1616,29 @@
           --tw-enter-scale: 1 !important;
           --tw-scale-x: 1 !important;
           --tw-scale-y: 1 !important;
+        }
+
+        .aid-qol-story-card-modal > div:not(.aid-qol-resize-handle) {
+          max-width: none !important;
+          min-width: 0 !important;
+          width: 100% !important;
+        }
+
+        .aid-qol-story-card-modal [data-slot="platform-dialog-header"],
+        .aid-qol-story-card-modal [data-slot="aid-dialog-header"] {
+          flex-shrink: 0 !important;
+        }
+
+        .aid-qol-story-card-modal [data-radix-scroll-area-viewport],
+        .aid-qol-story-card-modal .overflow-y-auto,
+        .aid-qol-story-card-modal [data-keyboard-scroll-region] {
+          flex: 1 1 0px !important;
+          min-height: 0 !important;
+          max-height: 100% !important;
+          overflow-y: auto !important;
+          scrollbar-gutter: stable !important;
+          scrollbar-width: thin !important;
+          scrollbar-color: rgba(255, 255, 255, 0.3) rgba(0, 0, 0, 0.15) !important;
         }
 
         /* Pre-paint fallback centering for Story Card modals before inline styles execute */
@@ -1483,7 +1678,7 @@
           min-height: 200px !important;
           max-width: 98vw !important;
           max-height: 96vh !important;
-          border-bottom-right-radius: 0px !important;
+          border-radius: 4px !important;
           box-sizing: border-box !important;
           transform: none !important;
           transition: none !important;
@@ -1587,8 +1782,8 @@
 
         /* Allow inner content containers of Context Viewer and subdialogs to fluidly expand with modal width */
         .aid-qol-context-modal,
-        .aid-qol-context-modal > div:not(.aid-qol-modal-corner-resizer),
-        .aid-qol-context-modal > div:not(.aid-qol-modal-corner-resizer) > div,
+        .aid-qol-context-modal > div:not(.aid-qol-resize-handle),
+        .aid-qol-context-modal > div:not(.aid-qol-resize-handle) > div,
         .aid-qol-context-modal > .is_View,
         .aid-qol-context-modal > .is_View > div,
         .aid-qol-context-modal [data-slot="aid-dialog-content"],
@@ -1617,7 +1812,7 @@
          */
         .aid-qol-context-overview > div:first-child,
         .aid-qol-context-overview > .is_View:first-child,
-        .aid-qol-context-overview > div:not(.aid-qol-modal-corner-resizer):not(.flex.min-h-0),
+        .aid-qol-context-overview > div:not(.aid-qol-resize-handle):not(.flex.min-h-0),
         .aid-qol-context-overview > .is_View:not(.flex.min-h-0) {
           flex-shrink: 0 !important;
           width: 100% !important;
@@ -1647,7 +1842,7 @@
           overflow: hidden !important;
         }
 
-        .aid-qol-context-overview > div:last-child:not(.aid-qol-modal-corner-resizer),
+        .aid-qol-context-overview > div:last-child:not(.aid-qol-resize-handle),
         .aid-qol-context-overview > .is_View:last-of-type:not(:only-of-type) {
           flex-shrink: 0 !important;
         }
@@ -1662,7 +1857,7 @@
           overflow: hidden !important;
         }
 
-        .aid-qol-context-submodal > div:not(.aid-qol-modal-corner-resizer),
+        .aid-qol-context-submodal > div:not(.aid-qol-resize-handle),
         .aid-qol-context-submodal > .is_View {
           flex: 1 1 0px !important;
           height: 100% !important;
@@ -1676,7 +1871,7 @@
         }
 
         /* Header and Tabs in subdialogs stay pinned at top */
-        .aid-qol-context-submodal > div:not(.aid-qol-modal-corner-resizer) > div:first-child,
+        .aid-qol-context-submodal > div:not(.aid-qol-resize-handle) > div:first-child,
         .aid-qol-context-submodal [data-slot="aid-dialog-header"],
         .aid-qol-context-submodal [data-slot="platform-dialog-header"],
         .aid-qol-context-submodal [role="tablist"] {
@@ -1689,7 +1884,7 @@
          * The content card / text & token container in subdialogs:
          * Expands fluidly with modal width and height.
          */
-        .aid-qol-context-submodal > div:not(.aid-qol-modal-corner-resizer) > div:last-child,
+        .aid-qol-context-submodal > div:not(.aid-qol-resize-handle) > div:last-child,
         .aid-qol-context-submodal > .is_View > div:last-child,
         .aid-qol-context-submodal [data-slot="aid-dialog-content"] > div:last-child,
         .aid-qol-context-submodal textarea,
@@ -1711,7 +1906,7 @@
           border-bottom-right-radius: 0px !important;
         }
 
-        .aid-qol-context-submodal > div:not(.aid-qol-modal-corner-resizer) > div:last-child > div:first-child:not([class*="_fw-wrap"]):not([class*="flex-wrap"]):not(:has([data-slot="token-badge"])),
+        .aid-qol-context-submodal > div:not(.aid-qol-resize-handle) > div:last-child > div:first-child:not([class*="_fw-wrap"]):not([class*="flex-wrap"]):not(:has([data-slot="token-badge"])),
         .aid-qol-context-submodal > .is_View > div:last-child > div:first-child:not([class*="_fw-wrap"]):not([class*="flex-wrap"]):not(:has([data-slot="token-badge"])) {
           flex: 1 1 0px !important;
           min-height: 0 !important;
@@ -1726,7 +1921,7 @@
         }
 
         /* Non-absolute secondary elements inside content card (such as token approximation notice or copy button) stay pinned */
-        .aid-qol-context-submodal > div:not(.aid-qol-modal-corner-resizer) > div:last-child > div:not(:first-child):not([class*="_pos-absolute"]),
+        .aid-qol-context-submodal > div:not(.aid-qol-resize-handle) > div:last-child > div:not(:first-child):not([class*="_pos-absolute"]),
         .aid-qol-context-submodal > .is_View > div:last-child > div:not(:first-child):not([class*="_pos-absolute"]),
         .aid-qol-context-submodal [data-slot*="header"],
         .aid-qol-context-submodal button:not([role="tab"]) {
@@ -1772,10 +1967,10 @@
         .aid-qol-context-modal [class*="_w-380px"]:not(.is_ScrollView *):not([data-keyboard-scroll-region] *):not([data-radix-scroll-area-viewport] *):not([data-radix-scroll-area-root] *):not([class*="_fw-wrap"] *):not([class*="flex-wrap"] *),
         .aid-qol-context-modal [class*="w-\[480px\]"]:not(.is_ScrollView *):not([data-keyboard-scroll-region] *):not([data-radix-scroll-area-viewport] *):not([data-radix-scroll-area-root] *):not([class*="_fw-wrap"] *):not([class*="flex-wrap"] *),
         .aid-qol-context-modal [class*="w-\[420px\]"]:not(.is_ScrollView *):not([data-keyboard-scroll-region] *):not([data-radix-scroll-area-viewport] *):not([data-radix-scroll-area-root] *):not([class*="_fw-wrap"] *):not([class*="flex-wrap"] *),
-        .aid-qol-context-modal [style*="480px"]:not(.aid-qol-modal-corner-resizer):not(.is_ScrollView *):not([data-keyboard-scroll-region] *):not([data-radix-scroll-area-viewport] *):not([data-radix-scroll-area-root] *):not([class*="_fw-wrap"] *):not([class*="flex-wrap"] *),
-        .aid-qol-context-modal [style*="420px"]:not(.aid-qol-modal-corner-resizer):not(.is_ScrollView *):not([data-keyboard-scroll-region] *):not([data-radix-scroll-area-viewport] *):not([data-radix-scroll-area-root] *):not([class*="_fw-wrap"] *):not([class*="flex-wrap"] *),
-        .aid-qol-context-modal [style*="400px"]:not(.aid-qol-modal-corner-resizer):not(.is_ScrollView *):not([data-keyboard-scroll-region] *):not([data-radix-scroll-area-viewport] *):not([data-radix-scroll-area-root] *):not([class*="_fw-wrap"] *):not([class*="flex-wrap"] *),
-        .aid-qol-context-modal [style*="380px"]:not(.aid-qol-modal-corner-resizer):not(.is_ScrollView *):not([data-keyboard-scroll-region] *):not([data-radix-scroll-area-viewport] *):not([data-radix-scroll-area-root] *):not([class*="_fw-wrap"] *):not([class*="flex-wrap"] *) {
+        .aid-qol-context-modal [style*="480px"]:not(.aid-qol-resize-handle):not(.is_ScrollView *):not([data-keyboard-scroll-region] *):not([data-radix-scroll-area-viewport] *):not([data-radix-scroll-area-root] *):not([class*="_fw-wrap"] *):not([class*="flex-wrap"] *),
+        .aid-qol-context-modal [style*="420px"]:not(.aid-qol-resize-handle):not(.is_ScrollView *):not([data-keyboard-scroll-region] *):not([data-radix-scroll-area-viewport] *):not([data-radix-scroll-area-root] *):not([class*="_fw-wrap"] *):not([class*="flex-wrap"] *),
+        .aid-qol-context-modal [style*="400px"]:not(.aid-qol-resize-handle):not(.is_ScrollView *):not([data-keyboard-scroll-region] *):not([data-radix-scroll-area-viewport] *):not([data-radix-scroll-area-root] *):not([class*="_fw-wrap"] *):not([class*="flex-wrap"] *),
+        .aid-qol-context-modal [style*="380px"]:not(.aid-qol-resize-handle):not(.is_ScrollView *):not([data-keyboard-scroll-region] *):not([data-radix-scroll-area-viewport] *):not([data-radix-scroll-area-root] *):not([class*="_fw-wrap"] *):not([class*="flex-wrap"] *) {
           max-width: none !important;
           width: 100% !important;
           min-width: 0 !important;
@@ -1784,7 +1979,7 @@
         .aid-qol-context-submodal [class*="h-\[512px\]"],
         .aid-qol-context-submodal [class*="_h-512px"],
         .aid-qol-context-submodal [class*="_mah-512px"],
-        .aid-qol-context-submodal [style*="512px"]:not(.aid-qol-modal-corner-resizer) {
+        .aid-qol-context-submodal [style*="512px"]:not(.aid-qol-resize-handle) {
           height: 100% !important;
           max-height: 100% !important;
           min-height: 0 !important;
@@ -1883,14 +2078,9 @@
           background-color: var(--color, rgba(255, 255, 255, 0.5)) !important;
         }
 
-        /* Dedicated 2D corner resizer handle for Context Viewer dialogs */
-        .aid-qol-modal-corner-resizer {
+        /* Flush-inside 8-way resize handles (4 edges + 4 corners) */
+        .aid-qol-resize-handle {
           position: absolute !important;
-          right: 0px !important;
-          bottom: 0px !important;
-          width: 18px !important;
-          height: 18px !important;
-          cursor: nwse-resize !important;
           z-index: 100000 !important;
           pointer-events: auto !important;
           user-select: none !important;
@@ -1898,15 +2088,103 @@
           touch-action: none !important;
           box-sizing: border-box !important;
           background-color: transparent !important;
+        }
+        .aid-qol-resize-n {
+          top: 0px !important;
+          left: 10px !important;
+          right: 10px !important;
+          height: 5px !important;
+          cursor: ns-resize !important;
+        }
+        .aid-qol-resize-s {
+          bottom: 0px !important;
+          left: 10px !important;
+          right: 14px !important;
+          height: 5px !important;
+          cursor: ns-resize !important;
+        }
+        .aid-qol-resize-w {
+          left: 0px !important;
+          top: 10px !important;
+          bottom: 10px !important;
+          width: 5px !important;
+          cursor: ew-resize !important;
+        }
+        .aid-qol-resize-e {
+          right: 0px !important;
+          top: 10px !important;
+          bottom: 14px !important;
+          width: 5px !important;
+          cursor: ew-resize !important;
+        }
+        .aid-qol-resize-nw {
+          top: 0px !important;
+          left: 0px !important;
+          width: 12px !important;
+          height: 12px !important;
+          cursor: nwse-resize !important;
+          background-repeat: no-repeat !important;
+          background-position: top left !important;
+          background-size: 12px 12px !important;
+        }
+        .aid-qol-resize-nw:hover,
+        .aid-qol-resize-nw.resizing {
+          background-image: linear-gradient(315deg, transparent 0%, transparent 45%, var(--color-aid-primary, rgba(249, 115, 22, 0.9)) 45%, var(--color-aid-primary, rgba(249, 115, 22, 0.9)) 58%, transparent 58%, transparent 75%, var(--color-aid-primary, rgba(249, 115, 22, 0.9)) 75%, var(--color-aid-primary, rgba(249, 115, 22, 0.9)) 88%, transparent 88%) !important;
+        }
+        .aid-qol-resize-ne {
+          top: 0px !important;
+          right: 0px !important;
+          width: 10px !important;
+          height: 10px !important;
+          cursor: nesw-resize !important;
+          background-repeat: no-repeat !important;
+          background-position: top right !important;
+          background-size: 10px 10px !important;
+        }
+        .aid-qol-resize-ne:hover,
+        .aid-qol-resize-ne.resizing {
+          background-image: linear-gradient(45deg, transparent 0%, transparent 45%, var(--color-aid-primary, rgba(249, 115, 22, 0.9)) 45%, var(--color-aid-primary, rgba(249, 115, 22, 0.9)) 58%, transparent 58%, transparent 75%, var(--color-aid-primary, rgba(249, 115, 22, 0.9)) 75%, var(--color-aid-primary, rgba(249, 115, 22, 0.9)) 88%, transparent 88%) !important;
+        }
+        .aid-qol-resize-sw {
+          bottom: 0px !important;
+          left: 0px !important;
+          width: 12px !important;
+          height: 12px !important;
+          cursor: nesw-resize !important;
+          background-repeat: no-repeat !important;
+          background-position: bottom left !important;
+          background-size: 12px 12px !important;
+        }
+        .aid-qol-resize-sw:hover,
+        .aid-qol-resize-sw.resizing {
+          background-image: linear-gradient(225deg, transparent 0%, transparent 45%, var(--color-aid-primary, rgba(249, 115, 22, 0.9)) 45%, var(--color-aid-primary, rgba(249, 115, 22, 0.9)) 58%, transparent 58%, transparent 75%, var(--color-aid-primary, rgba(249, 115, 22, 0.9)) 75%, var(--color-aid-primary, rgba(249, 115, 22, 0.9)) 88%, transparent 88%) !important;
+        }
+        .aid-qol-resize-se {
+          right: 0px !important;
+          bottom: 0px !important;
+          width: 14px !important;
+          height: 14px !important;
+          cursor: nwse-resize !important;
           background-repeat: no-repeat !important;
           background-position: bottom right !important;
           background-size: 12px 12px !important;
           background-image: linear-gradient(135deg, transparent 0%, transparent 45%, var(--borderColor, rgba(255, 255, 255, 0.4)) 45%, var(--borderColor, rgba(255, 255, 255, 0.4)) 58%, transparent 58%, transparent 75%, var(--borderColor, rgba(255, 255, 255, 0.4)) 75%, var(--borderColor, rgba(255, 255, 255, 0.4)) 88%, transparent 88%) !important;
         }
-
-        .aid-qol-modal-corner-resizer:hover,
-        .aid-qol-modal-corner-resizer.resizing {
+        .aid-qol-resize-se:hover,
+        .aid-qol-resize-se.resizing {
           background-image: linear-gradient(135deg, transparent 0%, transparent 45%, var(--color-aid-primary, rgba(249, 115, 22, 0.9)) 45%, var(--color-aid-primary, rgba(249, 115, 22, 0.9)) 58%, transparent 58%, transparent 75%, var(--color-aid-primary, rgba(249, 115, 22, 0.9)) 75%, var(--color-aid-primary, rgba(249, 115, 22, 0.9)) 88%, transparent 88%) !important;
+        }
+        .aid-qol-resize-n:hover,
+        .aid-qol-resize-s:hover,
+        .aid-qol-resize-n.resizing,
+        .aid-qol-resize-s.resizing {
+          background-color: rgba(249, 115, 22, 0.25) !important;
+        }
+        .aid-qol-resize-e:hover,
+        .aid-qol-resize-w:hover,
+        .aid-qol-resize-e.resizing,
+        .aid-qol-resize-w.resizing {
+          background-color: rgba(249, 115, 22, 0.25) !important;
         }
 
         /* Drag handle on the visible header bar */
@@ -2246,11 +2524,49 @@
         this.neutralizeModalOverlays();
       }
 
-      // 4. Enable native resize
+      // 4. Enable 8-way resize & inner scroll styling
       modal.classList.add('aid-qol-story-card-modal');
 
-      // 5. Watch for user manual resize and save dimensions if enabled
-      this.bindResizeSaver(modal);
+      // 5. Attach 8-way edge/corner resize handles & keep them mounted if React re-renders
+      const ensureHandles = attachResizeHandles(modal, {
+        minWidth: 320,
+        minHeight: 200,
+        useImportant: true,
+        onResizeStart: (el) => {
+          el.classList.remove('aid-qol-modal-maximized');
+          StoryCardModalModule.highestZ = Math.max(StoryCardModalModule.highestZ || 999999, 999999) + 1;
+          el.style.zIndex = `${StoryCardModalModule.highestZ}`;
+        },
+        onResizeEnd: (_el, rect) => {
+          if (CONFIG.get('rememberSCSize') && rect.width >= 250 && rect.height >= 200) {
+            CONFIG.set('scModalWidth', `${rect.width}px`);
+            CONFIG.set('scModalHeight', `${rect.height}px`);
+            Logger.log(`Saved new Story Card dimensions: ${rect.width}px × ${rect.height}px`);
+          }
+        }
+      });
+
+      let scMutating = false;
+      const scObserver = new MutationObserver(() => {
+        if (scMutating) return;
+        if (!modal.isConnected) {
+          scObserver.disconnect();
+          return;
+        }
+        scMutating = true;
+        try {
+          if (!modal.classList.contains('aid-qol-story-card-modal')) {
+            modal.classList.add('aid-qol-story-card-modal');
+          }
+          if (modal.querySelectorAll(':scope > .aid-qol-resize-handle').length < RESIZE_DIRS.length) {
+            ensureHandles();
+          }
+        } finally {
+          scObserver.takeRecords();
+          scMutating = false;
+        }
+      });
+      scObserver.observe(modal, { childList: true, attributes: true, attributeFilter: ['class'] });
 
       // 6. Locate the visible header row to use as the drag handle
       const tryAttachHeader = (retries = 6) => {
@@ -2422,7 +2738,7 @@
         // Strip fixed max-width and width from inner containers
         const innerContainers = modal.querySelectorAll(':scope > div, :scope > .is_View, :scope > div > div, :scope > .is_View > div, [data-slot="aid-dialog-content"], [data-slot="aid-dialog-content"] > div');
         innerContainers.forEach(el => {
-          if (el.classList.contains('aid-qol-modal-corner-resizer')) return;
+          if (el.classList.contains('aid-qol-resize-handle')) return;
           if (el.closest('[role="tabpanel"], .is_ScrollView, [data-keyboard-scroll-region], [data-radix-scroll-area-viewport], [data-radix-scroll-area-root]')) return;
           const innerToRemove = INNER_STRIP_CLASSES.filter(c => el.classList.contains(c));
           if (innerToRemove.length > 0) {
@@ -2519,21 +2835,34 @@
         modal.dataset.aidQolContextType = 'submodal';
       }
 
-      // 5. Append dedicated corner resize handle to outer dialog and bind drag resize
-      const ensureResizer = () => {
-        if (!modal.isConnected) return;
-        let resizer = modal.querySelector(':scope > .aid-qol-modal-corner-resizer');
-        if (!resizer) {
-          resizer = document.createElement('span');
-          resizer.className = 'aid-qol-modal-corner-resizer';
-          resizer.title = 'Drag to resize modal';
-          modal.appendChild(resizer);
-          this.bindCornerResizeEvents(modal, resizer);
+      // 5. Attach 8-way edge & corner resize handles to outer dialog
+      const ensureResizer = attachResizeHandles(modal, {
+        minWidth: 320,
+        minHeight: 160,
+        useImportant: true,
+        onResizeStart: (el) => {
+          el.classList.remove('aid-qol-modal-maximized');
+          StoryCardModalModule.highestZ = Math.max(StoryCardModalModule.highestZ || 999999, 999999) + 1;
+          el.style.zIndex = `${StoryCardModalModule.highestZ}`;
+        },
+        onResizeMove: (el) => {
+          if (el.classList.contains('aid-qol-context-overview')) {
+            this.makeTokenBarResponsive(el);
+          }
+        },
+        onResizeEnd: (el, rect) => {
+          if (el.classList.contains('aid-qol-context-overview')) {
+            this.makeTokenBarResponsive(el);
+          }
+          if (CONFIG.get('rememberContextSize', true) && rect.width >= 300 && rect.height >= 150) {
+            CONFIG.set('contextModalWidth', `${rect.width}px`);
+            CONFIG.set('contextModalHeight', `${rect.height}px`);
+            Logger.log(`Saved resized Context Viewer dimensions: ${rect.width}px × ${rect.height}px`);
+          }
         }
-      };
-      ensureResizer();
+      });
 
-      // Ensure resizer remains attached to outer dialog and classes stay stripped if React re-renders modal
+      // Ensure resizer handles remain attached to outer dialog and classes stay stripped if React re-renders modal
       let isMutating = false;
       const resizerObserver = new MutationObserver(() => {
         if (isMutating) return;
@@ -2564,7 +2893,7 @@
               modal.classList.remove('aid-qol-context-overview');
             }
           }
-          if (!modal.querySelector(':scope > .aid-qol-modal-corner-resizer')) {
+          if (modal.querySelectorAll(':scope > .aid-qol-resize-handle').length < RESIZE_DIRS.length) {
             ensureResizer();
           }
         } finally {
@@ -2704,21 +3033,26 @@
       // 4. Enable Script modal styling (inherits pinned header & sleek scrollbars)
       modal.classList.add('aid-qol-script-modal');
 
-      // 5. Append dedicated corner resize handle to outer dialog and bind drag resize
-      const ensureResizer = () => {
-        if (!modal.isConnected) return;
-        let resizer = modal.querySelector(':scope > .aid-qol-modal-corner-resizer');
-        if (!resizer) {
-          resizer = document.createElement('div');
-          resizer.className = 'aid-qol-modal-corner-resizer';
-          resizer.title = 'Drag to resize modal';
-          modal.appendChild(resizer);
-          this.bindCornerResizeEvents(modal, resizer);
+      // 5. Attach 8-way edge & corner resize handles to outer dialog
+      const ensureResizer = attachResizeHandles(modal, {
+        minWidth: 320,
+        minHeight: 160,
+        useImportant: true,
+        onResizeStart: (el) => {
+          el.classList.remove('aid-qol-modal-maximized');
+          StoryCardModalModule.highestZ = Math.max(StoryCardModalModule.highestZ || 999999, 999999) + 1;
+          el.style.zIndex = `${StoryCardModalModule.highestZ}`;
+        },
+        onResizeEnd: (_el, rect) => {
+          if (CONFIG.get('rememberScriptSize', true) && rect.width >= 300 && rect.height >= 150) {
+            CONFIG.set('scriptModalWidth', `${rect.width}px`);
+            CONFIG.set('scriptModalHeight', `${rect.height}px`);
+            Logger.log(`Saved resized Script modal dimensions: ${rect.width}px × ${rect.height}px`);
+          }
         }
-      };
-      ensureResizer();
+      });
 
-      // Ensure resizer remains attached to outer dialog and classes stay stripped if React re-renders modal
+      // Ensure resizer handles remain attached to outer dialog and classes stay stripped if React re-renders modal
       let isMutating = false;
       let monacoSubtreeObserver = null;
       let resizerObserver = null;
@@ -2732,8 +3066,7 @@
         }
         modal.classList.add('aid-qol-native-modal');
         delete modal.dataset.aidQolScriptModal;
-        const resizer = modal.querySelector(':scope > .aid-qol-modal-corner-resizer');
-        if (resizer) resizer.remove();
+        modal.querySelectorAll(':scope > .aid-qol-resize-handle').forEach(h => h.remove());
         ['position', 'left', 'top', 'width', 'height', 'right', 'bottom', 'margin', 'transform', 'transition'].forEach(prop => {
           modal.style.removeProperty(prop);
         });
@@ -2756,7 +3089,7 @@
           if (!modal.classList.contains('aid-qol-script-modal')) {
             modal.classList.add('aid-qol-script-modal');
           }
-          if (!modal.querySelector(':scope > .aid-qol-modal-corner-resizer')) {
+          if (modal.querySelectorAll(':scope > .aid-qol-resize-handle').length < RESIZE_DIRS.length) {
             ensureResizer();
           }
         } finally {
@@ -2800,162 +3133,12 @@
     },
 
     /**
-     * Saves user's resized modal dimensions so future modals remember it.
-     * Uses ResizeObserver with debouncing for clean, leak-free persistence.
-     * @param {HTMLElement} modal
-     */
-    bindResizeSaver(modal) {
-      if (!CONFIG.get('rememberSCSize') || typeof ResizeObserver === 'undefined') return;
-
-      let isInitial = true;
-      let debounceTimer = null;
-
-      const observer = new ResizeObserver(() => {
-        // Skip the initial layout pass right after opening
-        if (isInitial) {
-          isInitial = false;
-          return;
-        }
-
-        // Never remember maximized dimensions
-        if (modal.classList.contains('aid-qol-modal-maximized')) return;
-
-        clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(() => {
-          if (!modal.isConnected) {
-            observer.disconnect();
-            return;
-          }
-          if (modal.classList.contains('aid-qol-modal-maximized')) return;
-
-          const currentW = Math.round(modal.offsetWidth);
-          const currentH = Math.round(modal.offsetHeight);
-          if (currentW > 250 && currentH > 200) {
-            CONFIG.set('scModalWidth', `${currentW}px`);
-            CONFIG.set('scModalHeight', `${currentH}px`);
-            Logger.log(`Saved new Story Card dimensions: ${currentW}px × ${currentH}px`);
-          }
-        }, 300);
-      });
-
-      observer.observe(modal);
-    },
-
-    /**
-     * Binds mouse drag listeners to the dedicated corner resizer handle.
-     * Enables smooth 2D resizing and saves preferred dimensions on release.
-     * @param {HTMLElement} modal
-     * @param {HTMLElement} resizer
-     */
-    bindCornerResizeEvents(modal, resizer) {
-      let isDragging = false;
-      let startX = 0;
-      let startY = 0;
-      let startWidth = 0;
-      let startHeight = 0;
-
-      // Transparent full-screen overlay during drag to prevent mouse events being captured by inner elements
-      let dragOverlay = document.getElementById('aid-qol-modal-resize-overlay');
-      if (!dragOverlay) {
-        dragOverlay = document.createElement('div');
-        dragOverlay.id = 'aid-qol-modal-resize-overlay';
-        dragOverlay.style.cssText = 'position:fixed;inset:0;z-index:999999;cursor:nwse-resize;user-select:none;display:none;';
-        document.body.appendChild(dragOverlay);
-      }
-
-      const onMouseDown = (e) => {
-        if (e.button !== 0) return;
-        e.preventDefault();
-        e.stopPropagation();
-
-        if (modal.classList.contains('aid-qol-modal-maximized')) {
-          modal.classList.remove('aid-qol-modal-maximized');
-        }
-
-        startX = e.clientX;
-        startY = e.clientY;
-        startWidth = modal.offsetWidth;
-        startHeight = modal.offsetHeight;
-        isDragging = false;
-
-        StoryCardModalModule.highestZ = Math.max(StoryCardModalModule.highestZ || 999999, 999999) + 1;
-        modal.style.zIndex = `${StoryCardModalModule.highestZ}`;
-
-        const onMouseMove = (moveEvent) => {
-          const deltaX = moveEvent.clientX - startX;
-          const deltaY = moveEvent.clientY - startY;
-
-          if (!isDragging && (Math.abs(deltaX) > 2 || Math.abs(deltaY) > 2)) {
-            isDragging = true;
-            resizer.classList.add('resizing');
-            document.body.style.cursor = 'nwse-resize';
-            document.body.style.userSelect = 'none';
-            dragOverlay.style.display = 'block';
-          }
-
-          if (isDragging) {
-            const minW = 320;
-            const maxW = Math.max(minW, window.innerWidth - 20);
-            const minH = 160;
-            const maxH = Math.max(minH, window.innerHeight - 20);
-
-            const newW = Math.max(minW, Math.min(maxW, Math.round(startWidth + deltaX)));
-            const newH = Math.max(minH, Math.min(maxH, Math.round(startHeight + deltaY)));
-
-            modal.style.setProperty('width', `${newW}px`, 'important');
-            modal.style.setProperty('height', `${newH}px`, 'important');
-
-            if (modal.classList.contains('aid-qol-context-overview')) {
-              this.makeTokenBarResponsive(modal);
-            }
-          }
-        };
-
-        const onMouseUp = () => {
-          document.removeEventListener('mousemove', onMouseMove);
-          document.removeEventListener('mouseup', onMouseUp);
-
-          if (isDragging) {
-            isDragging = false;
-            dragOverlay.style.display = 'none';
-            resizer.classList.remove('resizing');
-            document.body.style.cursor = '';
-            document.body.style.userSelect = '';
-
-            if (modal.classList.contains('aid-qol-context-overview')) {
-              this.makeTokenBarResponsive(modal);
-            }
-
-            const finalW = Math.round(modal.offsetWidth);
-            const finalH = Math.round(modal.offsetHeight);
-            if (modal.dataset.aidQolScriptModal) {
-              if (CONFIG.get('rememberScriptSize', true) && finalW >= 300 && finalH >= 150) {
-                CONFIG.set('scriptModalWidth', `${finalW}px`);
-                CONFIG.set('scriptModalHeight', `${finalH}px`);
-                Logger.log(`Saved resized Script modal dimensions: ${finalW}px × ${finalH}px`);
-              }
-            } else if (CONFIG.get('rememberContextSize', true) && finalW >= 300 && finalH >= 150) {
-              CONFIG.set('contextModalWidth', `${finalW}px`);
-              CONFIG.set('contextModalHeight', `${finalH}px`);
-              Logger.log(`Saved resized Context Viewer dimensions: ${finalW}px × ${finalH}px`);
-            }
-          }
-        };
-
-        document.addEventListener('mousemove', onMouseMove);
-        document.addEventListener('mouseup', onMouseUp);
-      };
-
-      resizer.addEventListener('mousedown', onMouseDown);
-    },
-
-    /**
      * Checks if a clicked element inside the header is an interactive button/input.
      * @param {HTMLElement} target
      * @returns {boolean}
      */
     isInteractiveElement(target) {
-      return !!target.closest('button, [role="button"], input, textarea, select, a, [role="tab"], [role="tablist"], [role="switch"], [data-slot="platform-dropdown-menu-trigger"], [data-slot="platform-dialog-close"], [data-slot="aid-dialog-close"], [data-slot="aid-button"], [data-memory-action-id], [aria-label*="close" i], [aria-label*="Copy" i], .aid-qol-modal-corner-resizer');
+      return !!target.closest('button, [role="button"], input, textarea, select, a, [role="tab"], [role="tablist"], [role="switch"], [data-slot="platform-dropdown-menu-trigger"], [data-slot="platform-dialog-close"], [data-slot="aid-dialog-close"], [data-slot="aid-button"], [data-memory-action-id], [aria-label*="close" i], [aria-label*="Copy" i], .aid-qol-resize-handle');
     },
 
     /**
@@ -4377,13 +4560,16 @@
         }
 
         .aid-qol-config-modal {
+          position: relative;
           background: var(--aid-theme-bg, var(--background, #0c0c0e));
           color: var(--color, #f4f4f5);
           width: 650px;
-          max-width: 94vw;
-          max-height: 90vh;
+          min-width: 460px;
+          min-height: 360px;
+          max-width: 96vw;
+          max-height: 94vh;
           border: 1px solid var(--borderColor, rgba(255, 255, 255, 0.12));
-          border-radius: 14px;
+          border-radius: 6px;
           box-shadow: 0 25px 60px -10px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(255, 255, 255, 0.05);
           display: flex;
           flex-direction: column;
@@ -5664,16 +5850,18 @@
         let startLeft = 0, startTop = 0;
 
         header.addEventListener('pointerdown', (e) => {
-          if (e.target.closest('#cfg-btn-x') || e.target.closest('button')) return;
+          if (e.target.closest('#cfg-btn-x') || e.target.closest('button') || e.target.closest('.aid-qol-resize-handle')) return;
           isDragging = true;
           header.setPointerCapture(e.pointerId);
           header.style.cursor = 'grabbing';
 
           const rect = modal.getBoundingClientRect();
-          modal.style.position = 'absolute';
+          modal.style.position = 'fixed';
           modal.style.margin = '0';
           modal.style.left = `${rect.left}px`;
           modal.style.top = `${rect.top}px`;
+          modal.style.right = 'auto';
+          modal.style.bottom = 'auto';
 
           startX = e.clientX;
           startY = e.clientY;
@@ -5704,6 +5892,16 @@
 
         header.addEventListener('pointerup', stopDrag);
         header.addEventListener('pointercancel', stopDrag);
+      }
+
+      if (modal) {
+        attachResizeHandles(modal, {
+          minWidth: 460,
+          minHeight: 360,
+          useImportant: false,
+          maxWidth: () => window.innerWidth - 20,
+          maxHeight: () => window.innerHeight - 20
+        });
       }
 
       // Close button
@@ -6176,7 +6374,12 @@
           modal.style.position = '';
           modal.style.left = '';
           modal.style.top = '';
+          modal.style.right = '';
+          modal.style.bottom = '';
+          modal.style.width = '';
+          modal.style.height = '';
           modal.style.margin = '';
+          modal.style.transform = '';
         }
         this.overlay.style.display = 'flex';
       }
@@ -7296,7 +7499,7 @@
           background: rgba(12, 12, 14, 0.96);
           color: #f4f4f5;
           border: 1px solid rgba(255, 255, 255, 0.14);
-          border-radius: 10px;
+          border-radius: 5px;
           box-shadow: 0 18px 48px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.05);
           display: flex;
           flex-direction: column;
@@ -7497,19 +7700,6 @@
           gap: 5px;
           cursor: pointer;
           user-select: none;
-        }
-        .aid-qol-log-resizer {
-          position: absolute;
-          right: 0;
-          bottom: 0;
-          width: 16px;
-          height: 16px;
-          cursor: nwse-resize;
-          z-index: 5;
-          background-repeat: no-repeat;
-          background-position: bottom right;
-          background-size: 11px 11px;
-          background-image: linear-gradient(135deg, transparent 0%, transparent 45%, rgba(255, 255, 255, 0.35) 45%, rgba(255, 255, 255, 0.35) 58%, transparent 58%, transparent 75%, rgba(255, 255, 255, 0.35) 75%, rgba(255, 255, 255, 0.35) 88%, transparent 88%);
         }
       `);
     },
@@ -7915,12 +8105,19 @@
           <label><input type="checkbox" id="aid-qol-log-hide-toasts"> Hide toast popups</label>
           <label><input type="checkbox" id="aid-qol-log-auto-open"> Auto-open on load</label>
         </div>
-        <div class="aid-qol-log-resizer" id="aid-qol-log-resizer" title="Drag to resize"></div>
       `;
 
       document.body.appendChild(win);
       this.containerEl = win;
       this.bindWindowEvents(win);
+      attachResizeHandles(win, {
+        minWidth: 300,
+        minHeight: 220,
+        useImportant: false,
+        maxWidth: () => window.innerWidth - 16,
+        maxHeight: () => window.innerHeight - 16,
+        onResizeEnd: () => this.saveWindowGeometry(win)
+      });
       return win;
     },
 
@@ -7937,7 +8134,6 @@
 
     bindWindowEvents(win) {
       const header = win.querySelector('#aid-qol-log-drag-handle');
-      const resizer = win.querySelector('#aid-qol-log-resizer');
       const list = win.querySelector('#aid-qol-log-list');
       const autoBtn = win.querySelector('#aid-qol-log-autoscroll');
       const hideCb = win.querySelector('#aid-qol-log-hide-toasts');
@@ -7991,7 +8187,7 @@
 
       // Dragging
       header?.addEventListener('mousedown', (e) => {
-        if (e.button !== 0 || e.target.closest('button')) return;
+        if (e.button !== 0 || e.target.closest('button') || e.target.closest('.aid-qol-resize-handle')) return;
         e.preventDefault();
         const rect = win.getBoundingClientRect();
         const startX = e.clientX;
@@ -8001,29 +8197,6 @@
           const newTop = Math.max(0, Math.min(window.innerHeight - 40, rect.top + (me.clientY - startY)));
           win.style.left = `${newLeft}px`;
           win.style.top = `${newTop}px`;
-        };
-        const onUp = () => {
-          document.removeEventListener('mousemove', onMove);
-          document.removeEventListener('mouseup', onUp);
-          this.saveWindowGeometry(win);
-        };
-        document.addEventListener('mousemove', onMove);
-        document.addEventListener('mouseup', onUp);
-      });
-
-      // Resizing
-      resizer?.addEventListener('mousedown', (e) => {
-        if (e.button !== 0) return;
-        e.preventDefault();
-        e.stopPropagation();
-        const rect = win.getBoundingClientRect();
-        const startX = e.clientX;
-        const startY = e.clientY;
-        const onMove = (me) => {
-          const newW = Math.max(300, Math.min(window.innerWidth - rect.left - 8, rect.width + (me.clientX - startX)));
-          const newH = Math.max(220, Math.min(window.innerHeight - rect.top - 8, rect.height + (me.clientY - startY)));
-          win.style.width = `${newW}px`;
-          win.style.height = `${newH}px`;
         };
         const onUp = () => {
           document.removeEventListener('mousemove', onMove);

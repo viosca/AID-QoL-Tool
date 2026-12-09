@@ -6,7 +6,7 @@ Modular Quality-of-Life suite for **AI Dungeon**, rewritten from the ground up f
 
 ### Key Features
 * **Flame Credit Indicator:** Turns the Game Menu flame icon vivid red whenever an action will consume credits, with live hover telemetry (credits/action, active model, context size, balance).
-* **Draggable & Resizable Modals:** Smooth drag, corner resize, and remembered dimensions for Story Cards, Context Viewer (with fluid token wrapping), and Script pickers (*Add/Browse Scripts*), with optional backdrop dimming removal.
+* **Draggable & 8-Way Resizable Modals:** Smooth header drag, 8-way edge & corner resizing (all 4 corners + all 4 edges with corner hover highlights), and remembered dimensions for Story Cards, Context Viewer (with fluid token wrapping), Script pickers (*Add/Browse Scripts*), Popup Log, and `🛠️` Settings, with optional backdrop dimming removal.
 * **Popup Log Viewer & Toast Hider:** Cross-tab persistent log (`Alt+Ctrl+L` or bottom-left **`📋 Log`** pill) capturing transient AID popups, QoL toasts, and warnings/errors with filter pills, search, and an option to hide on-screen toasts.
 * **Theme & Typography Manager:** Live-preview presets (including **OLED Pure Black**), custom story column width, font size/weight, line height, and UI/card density controls.
 * **Auto-Quote `"Do"` Mode & Hotkeys:** Clean WYSIWYG quoting (`Ctrl+U` toggle) plus customizable keyboard shortcuts (`Alt+Ctrl+<key>`) for turns, modes, menus, and navigation.

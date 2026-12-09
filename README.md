@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://raw.githubusercontent.com/viosca/AID-QoL-Tool/main/AID-QoL-Tool.user.js"><img src="https://img.shields.io/badge/Install_Userscript-Tampermonkey-4f46e5?style=for-the-badge&logo=tampermonkey&logoColor=white" alt="Install Userscript" /></a>
   <a href="LICENSE.md"><img src="https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge" alt="License: MIT" /></a>
-  <img src="https://img.shields.io/badge/Version-v3.9.0-orange.svg?style=for-the-badge" alt="Version: v3.9.0" />
+  <img src="https://img.shields.io/badge/Version-v3.9.1-orange.svg?style=for-the-badge" alt="Version: v3.9.1" />
   <img src="https://img.shields.io/badge/Platform-AI_Dungeon-red.svg?style=for-the-badge" alt="Platform: AI Dungeon" />
 </p>
 
@@ -52,6 +52,7 @@ Configurable shortcuts for story flow and UI navigation without touching the mou
 | | `Alt+Ctrl+V` | Continue Current Adventure |
 | | `Alt+Ctrl+Z` | Edit Character Name |
 | | `Alt+Ctrl+U` | Toggle Action Visibility |
+| | `Alt+Ctrl+L` | **Toggle Popup Log Viewer** |
 | | `Alt+Ctrl+,` | **Open Settings Dialog** |
 | **Dialogs** | `←` / `→` | Navigate dialog buttons |
 | | `Enter` | Confirm / Primary action |
@@ -59,21 +60,21 @@ Configurable shortcuts for story flow and UI navigation without touching the mou
 *All hotkeys and modifier keys (Alt, Ctrl, Shift) can be customized to any key you prefer in the Settings Dialog.*
 
 ### 3. Action Visibility Toggle (`A+` / `A-`)
-* **Header Bar Integration**: Adds native-styled `A+` / `A-` and `⚙` (Settings) buttons directly into the navigation toolbar next to Undo/Redo.
+* **Header Bar Integration**: Adds native-styled `A+` / `A-`, `🛠️` (Settings), and `📋` (Popup Log) buttons cleanly into the navigation toolbar next to Undo/Redo without duplicating Redo controls.
 * **Dynamic Theme Color Sync**: Cloned directly from native toolbar elements to match AI Dungeon's squircle shape, sizing, and spacing. Dynamically inherits colors from active game themes (Default, Atlantis, Cyber, S'mores, Orcish, etc.).
 * **Preserves Story Paragraph Spacing**: Collapsing actions doesn't abruptly smash paragraphs together; actions collapse to an invisible `1.5em` blank line spacer, preserving natural book-like paragraph breaks.
 * **Toggle Shortcut**: Press `Alt+Ctrl+U` to toggle action visibility anytime without using the mouse.
 
-### 4. Story Card & Context Viewer Modals (Drag, Anchored Resize, Auto-Remember)
-* **Smooth Header Dragging**: Grab anywhere on the visible modal header row to reposition Story Cards or Context Viewer windows.
-* **Anchored Resizing**: Resizes outward from the bottom-right corner without center-snapping, jumps, or Tailwind width capping.
-* **Dedicated 2D Corner Resizer**: Custom resize handle for Context Viewer overview and subdialogs (Adventure, Instructions, Memories).
+### 4. Story Card, Context & Script Modals (Drag, 8-Way Resize, Auto-Remember)
+* **Smooth Header Dragging**: Grab anywhere on the visible modal header row to reposition Story Cards, Context Viewer, Script picker, Popup Log, or `🛠️` Settings windows.
+* **8-Way Edge & Corner Resizing**: Drag **any of the 4 edges or 4 corners** (with opposite-edge anchoring on North/West drags, tight corner radii, and matching orange corner highlights on hover).
+* **Script Picker Support (Monaco Safe)**: Supports *Add Scripts* / *Browse Scripts* picker modals while automatically preserving AI Dungeon’s native full-window Monaco Script Editor (`Library` / `Input` / `Context` / `Output`).
 * **Configurable Transparent Backdrop**: Eliminates modal darkening and blur by default (configurable in **Modals & Menus** settings or via the Tampermonkey menu) so background game story text remains completely visible and readable while managing cards or inspecting context.
 * **Zero-Blink Pre-Paint Positioning**: Opens Story Cards, Context Viewer, and all Context Subdialogs directly at their target coordinates and dimensions with no initial size/position jump.
 * **Multi-Window Layering**: Opening subdialogs places them directly in front, and clicking any open modal immediately brings it to the top.
 * **Double-Click Title**: Double-click the header bar to maximize / restore.
-* **Configurable Initial Size**: Centered symmetrically on open (defaults to `680px` × `82vh` for cards, `480px` for context).
-* **Auto-Remember Dimensions**: Uses a debounced `ResizeObserver` to automatically remember any size you adjust modals to.
+* **Configurable Initial Size**: Centered symmetrically on open (defaults to `680px` × `82vh` for cards, `480px` for context, `680px` × `76vh` for script pickers).
+* **Auto-Remember Dimensions**: Automatically remembers resized modal dimensions across sessions.
 
 ### 5. Game Play Menu Horizontal Resize (Split Screen)
 * **Draggable Left Border**: Hover over the left edge of the right-hand Game Menu (Settings/Adventure/Story Cards) to grab the vertical split-screen resize handle.
@@ -131,7 +132,7 @@ Configurable shortcuts for story flow and UI navigation without touching the mou
 * Modern, AID-themed Settings Dialog replacing legacy config tools.
 * **Seamless AID Aesthetic**: Styled with AID-native dark colors, subtle borders, and distinct toggle switch check indicators.
 * Easily accessed via:
-  * **Header Button**: Click the `⚙` squircle button in the story navigation bar.
+  * **Header Button**: Click the `🛠️` button in the story navigation bar.
   * **Keyboard Shortcut**: `Alt+Ctrl+,`.
   * **Tampermonkey Menu**: `⚙️ Configure Settings (Hotkeys, Sizes, Toggles)`.
 * **Full Customization**:
@@ -154,12 +155,30 @@ Configurable shortcuts for story flow and UI navigation without touching the mou
 * **Rich Telemetry Tooltip**: Hovering over the flame button reveals the active model name, context size in tokens, credits charged per action, current credit balance, and memory system mode.
 * **Instant Slider Reactivity**: Adjusting context length or memory settings in the gameplay menu updates the flame indicator and credit calculations in real-time.
 
+### 11. Cross-Tab Popup Log Viewer & Toast Hider
+* **Fleeting Toast Capture**: Automatically captures AI Dungeon's transient status/alert popups alongside AID-QoL toasts and `Logger.warn`/`Logger.error` diagnostics so short-lived notifications are never missed.
+* **Persistent & Shared Across Tabs**: Stores up to 250 entries in Tampermonkey storage and syncs live across open AI Dungeon tabs (`play` & `beta`) via `GM_addValueChangeListener`.
+* **Selectable Filters & Search**: Filter pills (**Popups**, **All**, **AID**, **QoL**, **Errors**), live text search, smart auto-scroll, **Copy**, and **Clear**.
+* **Unobtrusive & Always Reachable**: Stays closed on load unless **Auto-open on load** is enabled; accessible via `Alt+Ctrl+L`, the top-bar `📋` button, the `🛠️` Settings footer/General tab, or the draggable bottom-left **`📋 Log`** corner pill (with unread badge).
+* **Hide Toast Popups Mode**: Optional toggle to suppress visible on-screen AID and QoL toast popups while still recording every notification into the Popup Log cleanly alongside React 19.
+
+---
+
+## Changelog
+
+* **v3.9.1:** 8-way edge & corner modal resizing across Story Cards, Context Viewer, Script pickers, Popup Log, and `🛠️` Settings, with tight corners and 4-corner hover highlights.
+* **v3.9.0:** Cross-tab Popup Log viewer (`Alt+Ctrl+L`), Hide Toast Popups toggle, bottom-left draggable `📋 Log` pill, `🛠️` toolbar icon, and shared Undo/Redo wrapper button fix.
+* **v3.8.9:** Fixed Script Editor / Monaco IDE hang (`MutationObserver` loop, `unsafeWindow.fetch` WebIDL receiver binding, and Monaco input/key exclusions).
+* **v3.8.8:** Added `__AID_QOL_BRIDGE__` companion hook and status badge for Schemanix Terminal.
+
+See [CHANGELOG.md](CHANGELOG.md) for full details.
+
 ---
 
 ## Installation
 
 1. Install a userscript manager such as [Tampermonkey](https://www.tampermonkey.net/).
-2. Install [`AID-QoL-Tool.user.js`](https://raw.githubusercontent.com/viosca/AID-QoL-Tool/main/AID-QoL-Tool.user.js).
+2. Install from [Greasy Fork](https://greasyfork.org/en/scripts/501946-aid-qol-tool) or directly via [`AID-QoL-Tool.user.js`](https://raw.githubusercontent.com/viosca/AID-QoL-Tool/main/AID-QoL-Tool.user.js).
 3. Open or refresh [AI Dungeon](https://play.aidungeon.com/).
 
 ---
@@ -175,9 +194,11 @@ AID-QoL-Tool/
 │   ├── hero-banner-raw.jpg      # Raw digital fantasy artwork (< 1MB)
 │   └── social-preview.jpg       # GitHub 2:1 social preview card (< 1MB)
 ├── docs/                        # Project release kits & community documentation
-│   └── DISCORD_ANNOUNCEMENT.md  # Discord release kit & thread templates
+│   ├── DISCORD_ANNOUNCEMENT.md  # Discord release kit & thread templates
+│   └── GREASYFORK.md            # Greasy Fork Additional Info sync source
 ├── AID-QoL-Tool.user.js         # Active v3 production script
 ├── AID-QoL-Tool.v2-reference.js  # Legacy v2 monolithic script reference
+├── CHANGELOG.md                 # Version history & release notes
 ├── FEATURE_IDEAS.md             # Future enhancement ideas & roadmap
 ├── LICENSE.md                   # MIT License
 ├── README.md                    # Project documentation
