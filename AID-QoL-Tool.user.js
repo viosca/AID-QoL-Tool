@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         AID-QoL-Tool
-// @version      3.9.2
+// @version      3.9.3
 // @description  Modular Quality-of-Life enhancements for AI Dungeon (Auto-quoting, Hotkeys, Action Toggle, Story Card, Context & Script Modals, Game Menu Resizing, Theme & Typography Manager, Credit Flame Indicator, Antigravity Dev Bridge).
 // @author       viosca
 // @match        https://aidungeon.com/*
@@ -27,7 +27,7 @@
 (function () {
   'use strict';
 
-  const SCRIPT_VERSION = '3.9.2';
+  const SCRIPT_VERSION = '3.9.3';
 
   // =========================================================================
   // Configuration & State
@@ -1155,6 +1155,28 @@
         this.injectButton(target);
       });
 
+      // Watch for the top-bar Play or User Menu / Profile button on non-gameplay screens to inject 🛠️, 📋, and (if loaded) >_
+      observeSelector(
+        '[role="button"][aria-label="Play" i], button[aria-label="Play" i], a[aria-label="Play" i], [data-fs-element*="AID Play" i], a[href="/play"], a[href$="/play"], [aria-label="User Menu" i], [aria-label*="user menu" i], [aria-label*="profile" i], [data-fs-element*="user menu" i], [data-fs-element*="profile" i], [data-testid*="user-menu" i], [data-testid*="profile" i]',
+        (target) => {
+          this.injectHeaderButtons(target);
+        }
+      );
+
+      // Re-check shortly after load in case Schemanix userscript initializes after AID-QoL-Tool
+      const syncSchemanixButton = () => {
+        if (this.hasSchemanixLoaded() && !document.getElementById('aid-qol-schemanix-btn')) {
+          if (document.querySelector('[aria-label="Undo change" i], [data-fs-element="AID Undo" i]')) {
+            this.injectButton();
+          } else {
+            const playTarget = this.findTopBarPlayButton();
+            if (playTarget) this.injectHeaderButtons(playTarget);
+          }
+        }
+      };
+      setTimeout(syncSchemanixButton, 800);
+      setTimeout(syncSchemanixButton, 2500);
+
       // Synchronize theme on user interactions (e.g. clicking themes in Display drawer)
       document.addEventListener('click', () => {
         requestAnimationFrame(() => this.syncTheme());
@@ -1243,20 +1265,28 @@
 
         /* Native-cloned QoL Buttons in Navigation Bar */
         #${this.buttonId},
-        #aid-qol-settings-btn {
+        #aid-qol-settings-btn,
+        #aid-qol-log-btn,
+        #aid-qol-schemanix-btn {
           cursor: pointer !important;
           pointer-events: auto !important;
           user-select: none !important;
           opacity: 1 !important;
+          position: relative !important;
+          z-index: 20 !important;
         }
 
         #${this.buttonId}:hover,
-        #aid-qol-settings-btn:hover {
+        #aid-qol-settings-btn:hover,
+        #aid-qol-log-btn:hover,
+        #aid-qol-schemanix-btn:hover {
           filter: brightness(1.25) !important;
         }
 
         #${this.buttonId}:active,
-        #aid-qol-settings-btn:active {
+        #aid-qol-settings-btn:active,
+        #aid-qol-log-btn:active,
+        #aid-qol-schemanix-btn:active {
           transform: scale(0.92) !important;
         }
 
@@ -1277,8 +1307,50 @@
           font-size: 12px !important;
         }
 
-        #aid-qol-settings-btn .aid-qol-btn-label {
-          font-size: 14px !important;
+        #aid-qol-settings-btn .aid-qol-btn-label,
+        #aid-qol-log-btn .aid-qol-btn-label {
+          font-size: 15px !important;
+        }
+
+        #aid-qol-schemanix-btn .aid-qol-btn-label {
+          font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+          font-size: 13px !important;
+          font-weight: 800 !important;
+          letter-spacing: -0.5px !important;
+        }
+
+        /* Non-gameplay top header buttons (left of Profile / User Menu) */
+        .aid-qol-topbar-wrapper {
+          position: relative !important;
+          display: inline-flex !important;
+          align-items: center !important;
+          justify-content: center !important;
+          overflow: visible !important;
+          flex-shrink: 0 !important;
+          pointer-events: auto !important;
+          vertical-align: middle !important;
+        }
+
+        .aid-qol-topbar-btn {
+          display: inline-flex !important;
+          align-items: center !important;
+          justify-content: center !important;
+          padding: 0 !important;
+          margin: 0 !important;
+          background: var(--backgroundHover, rgba(24, 24, 28, 0.78)) !important;
+          border: 1px solid var(--borderColor, rgba(255, 255, 255, 0.16)) !important;
+          color: var(--color, #f4f4f5) !important;
+          cursor: pointer !important;
+          pointer-events: auto !important;
+          user-select: none !important;
+          opacity: 1 !important;
+          position: relative !important;
+          z-index: 20 !important;
+          transition: filter 0.12s ease, border-color 0.12s ease, transform 0.1s ease !important;
+        }
+
+        .aid-qol-topbar-btn:hover {
+          border-color: rgba(249, 115, 22, 0.65) !important;
         }
       `);
     },
@@ -1328,7 +1400,29 @@
         .replace(/\b_o-0--5\b/g, '')
         .replace(/\b_o-0\b/g, '')
         .replace(/\b_o-0--4\b/g, '')
+        .replace(/\bdisabled:pointer-events-none\b/g, '')
+        .replace(/\bdisabled:opacity-\S+/g, '')
+        .replace(/\bpointer-events-none\b/g, '')
+        .replace(/\bcursor-not-allowed\b/g, '')
+        .replace(/\bopacity-(?:0|40|50)\b/g, '')
+        .replace(/\s+/g, ' ')
         .trim();
+    },
+
+    hasSchemanixLoaded() {
+      const targetWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
+      return Boolean(targetWin.Schemanix && typeof targetWin.Schemanix.toggle === 'function');
+    },
+
+    toggleSchemanix() {
+      const targetWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
+      if (targetWin.Schemanix && typeof targetWin.Schemanix.toggle === 'function') {
+        targetWin.Schemanix.toggle().catch((err) => {
+          ConfigUIModule.showToast(`⚠️ Schemanix failed to open: ${err?.message || err}`);
+        });
+      } else {
+        ConfigUIModule.showToast('⚠️ Schemanix companion userscript not detected.');
+      }
     },
 
     syncTheme() {
@@ -1336,13 +1430,15 @@
       const btn = document.getElementById(this.buttonId);
       const settingsBtn = document.getElementById('aid-qol-settings-btn');
       const logBtn = document.getElementById('aid-qol-log-btn');
+      const schemanixBtn = document.getElementById('aid-qol-schemanix-btn');
       if (!undoBtn || !btn || !settingsBtn) return;
 
       const undoWrapper = undoBtn.parentElement;
       const wrappers = [
         document.getElementById('aid-qol-action-toggle-wrapper'),
         document.getElementById('aid-qol-settings-wrapper'),
-        document.getElementById('aid-qol-log-wrapper')
+        document.getElementById('aid-qol-log-wrapper'),
+        document.getElementById('aid-qol-schemanix-wrapper')
       ].filter(Boolean);
 
       if (undoWrapper) {
@@ -1359,7 +1455,7 @@
       // Sync button classes (keeping buttons active and enabled)
       if (undoBtn.className) {
         const cleanClasses = this.cleanInteractiveClasses(undoBtn.className);
-        [btn, settingsBtn, logBtn].filter(Boolean).forEach(el => {
+        [btn, settingsBtn, logBtn, schemanixBtn].filter(Boolean).forEach(el => {
           if (el.className !== cleanClasses) {
             el.className = cleanClasses;
           }
@@ -1376,7 +1472,12 @@
         const bgColor = comp.backgroundColor;
         const color = iconComp.color || comp.color;
 
-        [btn, settingsBtn, logBtn].filter(Boolean).forEach(el => {
+        [btn, settingsBtn, logBtn, schemanixBtn].filter(Boolean).forEach(el => {
+          el.removeAttribute('disabled');
+          el.removeAttribute('aria-disabled');
+          el.removeAttribute('data-disabled');
+          el.removeAttribute('inert');
+          if ('disabled' in el) el.disabled = false;
           el.style.setProperty('pointer-events', 'auto', 'important');
           el.style.setProperty('opacity', '1', 'important');
           el.style.setProperty('cursor', 'pointer', 'important');
@@ -1402,7 +1503,11 @@
       const wrapper = undoBtn.parentElement.cloneNode(false);
       wrapper.id = wrapperId;
       wrapper.removeAttribute('data-fs-element');
+      wrapper.removeAttribute('disabled');
       wrapper.removeAttribute('aria-disabled');
+      wrapper.removeAttribute('data-disabled');
+      wrapper.removeAttribute('inert');
+      if ('disabled' in wrapper) wrapper.disabled = false;
       wrapper.className = this.cleanInteractiveClasses(wrapper.className);
       wrapper.style.setProperty('position', 'relative', 'important');
       wrapper.style.setProperty('overflow', 'visible', 'important');
@@ -1415,7 +1520,12 @@
       if (title) btn.title = title;
       if (ariaLabel) btn.setAttribute('aria-label', ariaLabel);
       btn.removeAttribute('data-fs-element');
+      btn.removeAttribute('disabled');
       btn.removeAttribute('aria-disabled');
+      btn.removeAttribute('data-disabled');
+      btn.removeAttribute('inert');
+      if ('disabled' in btn) btn.disabled = false;
+      if (btn.tagName === 'BUTTON') btn.type = 'button';
       btn.setAttribute('tabindex', '0');
       btn.className = this.cleanInteractiveClasses(btn.className);
       btn.style.setProperty('pointer-events', 'auto', 'important');
@@ -1461,20 +1571,29 @@
       const actionWrapper = document.getElementById('aid-qol-action-toggle-wrapper');
       const settingsWrapper = document.getElementById('aid-qol-settings-wrapper');
       const logWrapper = document.getElementById('aid-qol-log-wrapper');
+      const schemanixWrapper = document.getElementById('aid-qol-schemanix-wrapper');
+      const wantSchemanix = this.hasSchemanixLoaded();
 
       // If all elements already exist and are seated inside buttonRow, just sync theme
-      if (actionWrapper && settingsWrapper && logWrapper && buttonRow.contains(actionWrapper) && buttonRow.contains(settingsWrapper) && buttonRow.contains(logWrapper)) {
+      if (
+        actionWrapper && settingsWrapper && logWrapper &&
+        buttonRow.contains(actionWrapper) && buttonRow.contains(settingsWrapper) && buttonRow.contains(logWrapper) &&
+        (!wantSchemanix || (schemanixWrapper && buttonRow.contains(schemanixWrapper)))
+      ) {
         this.syncTheme();
         return;
       }
 
       // Clean up any stale wrappers or buttons
+      document.getElementById('aid-qol-topbar-group')?.remove();
       actionWrapper?.remove();
       settingsWrapper?.remove();
       logWrapper?.remove();
+      schemanixWrapper?.remove();
       document.getElementById(this.buttonId)?.remove();
       document.getElementById('aid-qol-settings-btn')?.remove();
       document.getElementById('aid-qol-log-btn')?.remove();
+      document.getElementById('aid-qol-schemanix-btn')?.remove();
 
       const { wrapper: newActionWrapper } = this.createClonedButton(undoBtn, {
         wrapperId: 'aid-qol-action-toggle-wrapper',
@@ -1506,12 +1625,214 @@
       buttonRow.appendChild(newSettingsWrapper);
       buttonRow.appendChild(newLogWrapper);
 
+      if (wantSchemanix) {
+        const { wrapper: newSchemanixWrapper } = this.createClonedButton(undoBtn, {
+          wrapperId: 'aid-qol-schemanix-wrapper',
+          btnId: 'aid-qol-schemanix-btn',
+          title: 'Schemanix Terminal (Alt+Ctrl+`)',
+          ariaLabel: 'Toggle Schemanix Terminal',
+          labelText: '>_',
+          onActivate: () => this.toggleSchemanix()
+        });
+        buttonRow.appendChild(newSchemanixWrapper);
+      }
+
       this.updateButtonDisplay();
       this.syncTheme();
       if (typeof PopupLogModule !== 'undefined') {
         PopupLogModule.updateUnreadBadge();
       }
       Logger.log('Injected Action Toggle, Settings, and Popup Log buttons cleanly via shallow native clone');
+    },
+
+    createHeaderButton({ wrapperId, btnId, title, ariaLabel, labelText, onActivate, badgeId = null, size = 34, borderRadius = '10px' }) {
+      const wrapper = document.createElement('span');
+      wrapper.id = wrapperId;
+      wrapper.className = 'aid-qol-topbar-wrapper';
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = btnId;
+      btn.className = 'aid-qol-topbar-btn';
+      if (title) btn.title = title;
+      if (ariaLabel) btn.setAttribute('aria-label', ariaLabel);
+      btn.style.setProperty('width', `${size}px`, 'important');
+      btn.style.setProperty('height', `${size}px`, 'important');
+      btn.style.setProperty('border-radius', borderRadius, 'important');
+
+      const label = document.createElement('span');
+      label.className = 'aid-qol-btn-label';
+      label.textContent = labelText;
+      btn.appendChild(label);
+
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onActivate();
+      });
+
+      wrapper.appendChild(btn);
+
+      if (badgeId) {
+        const badge = document.createElement('span');
+        badge.id = badgeId;
+        wrapper.appendChild(badge);
+      }
+
+      return { wrapper, btn };
+    },
+
+    findTopBarPlayButton() {
+      const candidates = document.querySelectorAll(
+        '[role="button"][aria-label="Play" i], button[aria-label="Play" i], a[aria-label="Play" i], [data-fs-element*="AID Play" i], a[href="/play"], a[href$="/play"], header a, header button, header [role="button"], nav a, nav button, nav [role="button"], [role="banner"] a, [role="banner"] button, [role="banner"] [role="button"]'
+      );
+      for (const el of candidates) {
+        if (!el.isConnected) continue;
+        if (el.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [data-radix-popper-content-wrapper], [id^="aid-qol-"]')) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0 || r.height > 56 || r.top < -4 || r.top > 96) continue;
+        const aria = (el.getAttribute('aria-label') || '').trim().toLowerCase();
+        const txt = (el.textContent || '').trim().toLowerCase();
+        const href = (el.getAttribute('href') || '').trim().toLowerCase();
+        if (aria === 'play' || txt === 'play' || href === '/play' || href.endsWith('/play')) {
+          return el;
+        }
+      }
+      return null;
+    },
+
+    injectHeaderButtons(targetElement) {
+      // Gameplay pages use the Undo-bar injection (A+, 🛠️, 📋)
+      if (document.querySelector('[aria-label="Undo change" i], [data-fs-element="AID Undo" i]')) {
+        return;
+      }
+
+      const playTarget = this.findTopBarPlayButton();
+      const rawTarget = playTarget || (targetElement && targetElement.nodeType === Node.ELEMENT_NODE ? targetElement : null);
+      if (!rawTarget || !rawTarget.isConnected) return;
+
+      const anchorBtn = rawTarget.closest('button, [role="button"], a') || rawTarget;
+      if (!anchorBtn || anchorBtn.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [data-radix-popper-content-wrapper], [id^="aid-qol-"]')) {
+        return;
+      }
+
+      const rect = anchorBtn.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0 || rect.height > 64 || rect.top < -4 || rect.top > 110) {
+        return;
+      }
+      if (!playTarget && rect.right < window.innerWidth * 0.45) {
+        return;
+      }
+
+      // Walk up to the enclosing horizontal flex row so anchor is a direct child of it
+      let anchor = anchorBtn;
+      let row = anchorBtn.parentElement;
+      for (let i = 0; i < 6 && row && row !== document.body; i++) {
+        const st = getComputedStyle(row);
+        const rowRect = row.getBoundingClientRect();
+        const isHorizFlex = st.display.includes('flex') && st.flexDirection.startsWith('row');
+        if (isHorizFlex && (row.children.length > 1 || rowRect.width > rect.width + 24)) {
+          break;
+        }
+        anchor = row;
+        row = row.parentElement;
+      }
+      if (!row || row === document.body || !anchor) return;
+
+      const existingGroup = document.getElementById('aid-qol-topbar-group');
+      const existingSettings = document.getElementById('aid-qol-settings-wrapper');
+      const existingLog = document.getElementById('aid-qol-log-wrapper');
+      const existingSchemanix = document.getElementById('aid-qol-schemanix-wrapper');
+      const wantSchemanix = this.hasSchemanixLoaded();
+      if (
+        existingGroup && existingSettings && existingLog &&
+        row.contains(existingGroup) && existingGroup.nextElementSibling === anchor &&
+        (!wantSchemanix || (existingSchemanix && existingGroup.contains(existingSchemanix)))
+      ) {
+        return;
+      }
+
+      // Clean up any stale buttons from previous views
+      existingGroup?.remove();
+      document.getElementById('aid-qol-action-toggle-wrapper')?.remove();
+      existingSettings?.remove();
+      existingLog?.remove();
+      existingSchemanix?.remove();
+      document.getElementById(this.buttonId)?.remove();
+      document.getElementById('aid-qol-settings-btn')?.remove();
+      document.getElementById('aid-qol-log-btn')?.remove();
+      document.getElementById('aid-qol-schemanix-btn')?.remove();
+
+      // Match the circular icon buttons (Search / Profile / Notifications) in the header row
+      let size = Math.min(48, Math.max(36, Math.round(rect.height || 40)));
+      let borderRadius = '9999px';
+      const siblingButtons = row.querySelectorAll('button, [role="button"], a');
+      for (const sib of siblingButtons) {
+        if (sib === anchorBtn || sib.id?.startsWith('aid-qol-')) continue;
+        const sr = sib.getBoundingClientRect();
+        if (sr.width >= 28 && sr.height >= 28 && sr.height <= 52 && Math.abs(sr.width - sr.height) <= 8) {
+          size = Math.round(sr.height);
+          const srRadius = getComputedStyle(sib).borderRadius;
+          if (srRadius && srRadius !== '0px') {
+            borderRadius = srRadius;
+          }
+          break;
+        }
+      }
+
+      const group = document.createElement('span');
+      group.id = 'aid-qol-topbar-group';
+      group.style.cssText = 'display:inline-flex !important;flex-direction:row !important;align-items:center !important;gap:8px !important;flex-shrink:0 !important;position:relative !important;z-index:20 !important;vertical-align:middle !important;';
+
+      const { wrapper: newSettingsWrapper } = this.createHeaderButton({
+        wrapperId: 'aid-qol-settings-wrapper',
+        btnId: 'aid-qol-settings-btn',
+        title: 'AID-QoL Tool Settings (Alt+Ctrl+,)',
+        ariaLabel: 'AID-QoL Tool Settings',
+        labelText: '🛠️',
+        size,
+        borderRadius,
+        onActivate: () => ConfigUIModule.open()
+      });
+
+      const { wrapper: newLogWrapper } = this.createHeaderButton({
+        wrapperId: 'aid-qol-log-wrapper',
+        btnId: 'aid-qol-log-btn',
+        title: `Popup Log Viewer (${CONFIG.get('keyTogglePopupLog', 'L')})`,
+        ariaLabel: 'AID-QoL Popup Log',
+        labelText: '📋',
+        badgeId: 'aid-qol-log-badge',
+        size,
+        borderRadius,
+        onActivate: () => PopupLogModule.toggle()
+      });
+
+      const gapPx = parseFloat(getComputedStyle(row).columnGap || getComputedStyle(row).gap || '0');
+      if (!(gapPx > 0)) {
+        group.style.setProperty('margin-right', '8px', 'important');
+      }
+
+      group.appendChild(newSettingsWrapper);
+      group.appendChild(newLogWrapper);
+      if (wantSchemanix) {
+        const { wrapper: newSchemanixWrapper } = this.createHeaderButton({
+          wrapperId: 'aid-qol-schemanix-wrapper',
+          btnId: 'aid-qol-schemanix-btn',
+          title: 'Schemanix Terminal (Alt+Ctrl+`)',
+          ariaLabel: 'Toggle Schemanix Terminal',
+          labelText: '>_',
+          size,
+          borderRadius,
+          onActivate: () => this.toggleSchemanix()
+        });
+        group.appendChild(newSchemanixWrapper);
+      }
+      row.insertBefore(group, anchor);
+
+      if (typeof PopupLogModule !== 'undefined') {
+        PopupLogModule.updateUnreadBadge();
+      }
+      Logger.log('Injected Settings and Popup Log buttons before top-bar Play button');
     }
   };
 
@@ -3469,15 +3790,25 @@
      */
     findMenuRoot(settingsRegion) {
       if (!settingsRegion) return null;
+      const containsGameplay = (el) => !!(el && el.querySelector && el.querySelector('#gameplay-output, #gameplay-story-scrollview, .gameplay-action-input-dock, #game-text-input-controller'));
+      const isValidDrawerCol = (el) => {
+        if (!el || !el.isConnected) return false;
+        if (containsGameplay(el)) return false;
+        if (el.closest && el.closest('[aria-label="Navigation bar" i]')) return false;
+        return el.getBoundingClientRect().height > 200;
+      };
       let current = settingsRegion;
       while (current && current.parentElement) {
         const parent = current.parentElement;
-        if (parent.style && parent.style.flexDirection === 'row') {
+        if (parent === document.body || parent === document.documentElement) break;
+        const st = getComputedStyle(parent);
+        if (st.display.includes('flex') && st.flexDirection === 'row' && isValidDrawerCol(current)) {
           return current;
         }
         current = parent;
       }
-      return settingsRegion.closest('[style*="flex-shrink"]') || null;
+      const fallback = settingsRegion.closest('[style*="flex-shrink"]');
+      return fallback && isValidDrawerCol(fallback) ? fallback : null;
     },
 
     /**
@@ -3486,6 +3817,8 @@
      */
     setupMenu(rootCol) {
       if (!rootCol || !rootCol.isConnected) return;
+      if (rootCol.querySelector('#gameplay-output, #gameplay-story-scrollview, .gameplay-action-input-dock, #game-text-input-controller')) return;
+      if (rootCol.closest('[aria-label="Navigation bar" i]') || rootCol.getBoundingClientRect().height <= 200) return;
       if (rootCol.querySelector(`#${this.resizerId}`)) return;
 
       Logger.log('Setting up resizable Game Menu:', rootCol);
@@ -3639,8 +3972,18 @@
       const checkAndSetup = () => {
         if (!CONFIG.get('gameMenuResizeEnabled', true)) return;
 
-        const settingsRegion = document.querySelector('[aria-label="Game settings" i]');
-        if (!settingsRegion || !settingsRegion.isConnected) return;
+        const candidates = document.querySelectorAll('[aria-label="Game settings" i]');
+        let settingsRegion = null;
+        for (const el of candidates) {
+          if (!el.isConnected) continue;
+          if (el.matches('button, [role="button"]')) continue;
+          if (el.closest('[aria-label="Navigation bar" i]')) continue;
+          if (el.getBoundingClientRect().height > 200) {
+            settingsRegion = el;
+            break;
+          }
+        }
+        if (!settingsRegion) return;
 
         const rootCol = this.findMenuRoot(settingsRegion);
         if (!rootCol || !rootCol.isConnected) return;

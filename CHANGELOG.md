@@ -2,6 +2,16 @@
 
 All notable changes to **AID-QoL-Tool** are documented in this file.
 
+## [3.9.3] — 2026-12-09
+### Added
+- **Non-Gameplay Top-Bar Buttons & Schemanix Quick-Toggle:**
+  - Added `🛠️` (Settings) and `📋` (Popup Log + unread badge) buttons directly before the top-bar **Play** button (with User Menu/Profile fallback) on Home, Discover, and other non-gameplay screens, sized and rounded to match sibling circular header icon buttons.
+  - Added a `>_` **Schemanix Terminal** (`Alt+Ctrl+\``) toggle button on both gameplay and non-gameplay top bars whenever the Schemanix companion userscript is detected.
+
+### Fixed
+- **`alpha.aidungeon.com` Top-Bar Button Clicks:** Stripped native `disabled` attributes and Tailwind `disabled:pointer-events-none` / `pointer-events-none` / `cursor-not-allowed` / low-opacity classes when cloning buttons from the Undo slot so `A+`, `🛠️`, `📋`, and `>_` receive clicks cleanly.
+- **`play.aidungeon.com` Input Dock Alignment & Gear Button Width:** Updated `GameMenuResizeModule.findMenuRoot()` and `observeMenu()` to inspect computed `flexDirection: 'row'` and restrict resizing to the full-height side drawer (`height > 200px`, outside the navbar and never wrapping `#gameplay-output` or `.gameplay-action-input-dock`), preventing the Take a Turn input area from aligning left and preventing the top-bar Gear button from stretching when the drawer is closed.
+
 ## [3.9.2] — 2026-12-08
 ### Fixed
 - **Script Selection & Modal Resize/Drag Reliability:**
